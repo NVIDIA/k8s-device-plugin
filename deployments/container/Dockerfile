@@ -55,7 +55,7 @@ RUN mkdir /busybox \
 COPY hack/check-busybox-prefer-applets.sh /tmp/check-busybox-prefer-applets.sh
 RUN /tmp/check-busybox-prefer-applets.sh /busybox/busybox
 
-FROM nvcr.io/nvidia/distroless/go:v4.2.2@sha256:ffe46bddf05acbd5b2fa680c9bec4cc6f11c86e4d8bd4273b127025aeee521e2 AS application
+FROM nvcr.io/nvidia/distroless/go:v4.2.3@sha256:537925be7885b4681ac627aaa7adfa9fe722e694be98b6e6abd94984b9c0c49e AS application
 
 USER 0:0
 
