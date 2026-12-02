@@ -17,6 +17,7 @@
 package rm
 
 import (
+	"encoding/binary"
 	"fmt"
 	"strings"
 	"testing"
@@ -530,4 +531,85 @@ func TestMatchesMigEvent(t *testing.T) {
 			require.Equal(t, tc.expected, matchesMigEvent(tc.deviceGI, tc.deviceCI, tc.eventGI, tc.eventCI))
 		})
 	}
+}
+
+// fakeFieldValuesDevice is a minimal nvml.Device test double that answers field
+// value queries with a fixed result.
+type fakeFieldValuesDevice struct {
+	nvml.Device
+	ret   nvml.Return
+	value nvml.FieldValue
+}
+
+func (f *fakeFieldValuesDevice) GetFieldValues(values []nvml.FieldValue) nvml.Return {
+	values[0] = f.value
+	return f.ret
+}
+
+func recoveryActionValue(action nvml.DeviceGpuRecoveryAction) nvml.FieldValue {
+	value := nvml.FieldValue{ValueType: uint32(nvml.VALUE_TYPE_UNSIGNED_INT)}
+	//nolint:gosec  // GPU recovery actions are small enum values.
+	binary.NativeEndian.PutUint32(value.Value[:4], uint32(action))
+	return value
+}
+
+func TestSendGpuRecoveryActionHealth(t *testing.T) {
+	testCases := []struct {
+		description string
+		gpu         *fakeFieldValuesDevice
+		expected    string
+	}{
+		{
+			description: "no recovery action",
+			gpu:         &fakeFieldValuesDevice{value: recoveryActionValue(nvml.GPU_RECOVERY_ACTION_NONE)},
+			expected:    pluginapi.Healthy,
+		},
+		{
+			description: "IMEX domain recovery",
+			gpu:         &fakeFieldValuesDevice{value: recoveryActionValue(nvml.GPU_RECOVERY_ACTION_RECOVER_IMEX_DOMAIN)},
+			expected:    pluginapi.Healthy,
+		},
+		{
+			description: "GPU reset",
+			gpu:         &fakeFieldValuesDevice{value: recoveryActionValue(nvml.GPU_RECOVERY_ACTION_GPU_RESET)},
+			expected:    pluginapi.Unhealthy,
+		},
+		{
+			description: "query fails",
+			gpu:         &fakeFieldValuesDevice{ret: nvml.ERROR_INVALID_ARGUMENT},
+			expected:    pluginapi.Unhealthy,
+		},
+		{
+			description: "field fails",
+			gpu:         &fakeFieldValuesDevice{value: nvml.FieldValue{NvmlReturn: uint32(nvml.ERROR_NOT_SUPPORTED)}},
+			expected:    pluginapi.Unhealthy,
+		},
+		{
+			description: "unexpected value type",
+			gpu:         &fakeFieldValuesDevice{value: nvml.FieldValue{ValueType: uint32(nvml.VALUE_TYPE_DOUBLE)}},
+			expected:    pluginapi.Unhealthy,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.description, func(t *testing.T) {
+			mig1 := &Device{Device: pluginapi.Device{ID: "MIG-GPU-A/1/0"}}
+			mig2 := &Device{Device: pluginapi.Device{ID: "MIG-GPU-A/2/0"}}
+			health := make(chan HealthEvent, 2)
+
+			healthy := sendGpuRecoveryActionHealth(make(chan any), tc.gpu, "GPU-A", []*Device{mig1, mig2}, health)
+
+			require.Equal(t, tc.expected == pluginapi.Healthy, healthy)
+			require.Equal(t, HealthEvent{Device: mig1, Health: tc.expected}, <-health)
+			require.Equal(t, HealthEvent{Device: mig2, Health: tc.expected}, <-health)
+		})
+	}
+}
+
+func TestSendGpuRecoveryActionHealthReturnsOnStop(t *testing.T) {
+	stop := make(chan any)
+	close(stop)
+	gpu := &fakeFieldValuesDevice{value: recoveryActionValue(nvml.GPU_RECOVERY_ACTION_NONE)}
+	devices := []*Device{{Device: pluginapi.Device{ID: "GPU-A"}}}
+	require.False(t, sendGpuRecoveryActionHealth(stop, gpu, "GPU-A", devices, make(chan HealthEvent)))
 }
