@@ -55,11 +55,13 @@ jobs:
         git -C $HELM_REPO_PATH push https://${GITHUB_ACTOR}:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }} gh-pages
 
   publish-helm-repo:
+    needs: update-helm-charts
     uses: ./.github/workflows/deploy-to-pages.yaml
     secrets: inherit
 
   check-helm-repo:
     name: Checks for updated Helm repo
+    needs: publish-helm-repo
     runs-on: ubuntu-latest
     steps:
     - name: Install Helm
