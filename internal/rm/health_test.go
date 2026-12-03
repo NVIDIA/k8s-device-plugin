@@ -321,13 +321,17 @@ func TestParseMigDeviceUUID(t *testing.T) {
 	}
 }
 
-// fakeNvmlLib is a minimal nvml.Interface test double; only
-// DeviceGetHandleByUUID is used by getMigDeviceParts.
+// fakeNvmlLib supplies the GPU handle and event set used by the tests.
 type fakeNvmlLib struct {
 	nvml.Interface
 	handle nvml.Device
 	ret    nvml.Return
+	set    nvml.EventSet
 }
+
+func (*fakeNvmlLib) Init() nvml.Return                              { return nvml.SUCCESS }
+func (*fakeNvmlLib) Shutdown() nvml.Return                          { return nvml.SUCCESS }
+func (f *fakeNvmlLib) EventSetCreate() (nvml.EventSet, nvml.Return) { return f.set, nvml.SUCCESS }
 
 func (f *fakeNvmlLib) DeviceGetHandleByUUID(string) (nvml.Device, nvml.Return) {
 	return f.handle, f.ret
@@ -356,10 +360,11 @@ func (f *fakeMigHandle) GetComputeInstanceId() (int, nvml.Return) {
 type fakeParentHandle struct {
 	nvml.Device
 	uuid string
+	ret  nvml.Return
 }
 
 func (f *fakeParentHandle) GetUUID() (string, nvml.Return) {
-	return f.uuid, nvml.SUCCESS
+	return f.uuid, f.ret
 }
 
 func TestGetMigDeviceParts(t *testing.T) {
@@ -537,13 +542,26 @@ func TestMatchesMigEvent(t *testing.T) {
 // value queries with a fixed result.
 type fakeFieldValuesDevice struct {
 	nvml.Device
-	ret   nvml.Return
-	value nvml.FieldValue
+	ret              nvml.Return
+	value            nvml.FieldValue
+	reads            int
+	supportedEvents  uint64
+	registeredEvents uint64
 }
 
 func (f *fakeFieldValuesDevice) GetFieldValues(values []nvml.FieldValue) nvml.Return {
+	f.reads++
 	values[0] = f.value
 	return f.ret
+}
+
+func (f *fakeFieldValuesDevice) GetSupportedEventTypes() (uint64, nvml.Return) {
+	return f.supportedEvents, nvml.SUCCESS
+}
+
+func (f *fakeFieldValuesDevice) RegisterEvents(mask uint64, _ nvml.EventSet) nvml.Return {
+	f.registeredEvents = mask
+	return nvml.SUCCESS
 }
 
 func recoveryActionValue(action nvml.DeviceGpuRecoveryAction) nvml.FieldValue {
@@ -612,4 +630,144 @@ func TestSendGpuRecoveryActionHealthReturnsOnStop(t *testing.T) {
 	gpu := &fakeFieldValuesDevice{value: recoveryActionValue(nvml.GPU_RECOVERY_ACTION_NONE)}
 	devices := []*Device{{Device: pluginapi.Device{ID: "GPU-A"}}}
 	require.False(t, sendGpuRecoveryActionHealth(stop, gpu, "GPU-A", devices, make(chan HealthEvent)))
+}
+
+type waitResult struct {
+	before func()
+	event  nvml.EventData
+	ret    nvml.Return
+}
+
+type fakeHealthEventSet struct {
+	nvml.EventSet
+	results []waitResult
+	stop    chan any
+}
+
+func (s *fakeHealthEventSet) Wait(uint32) (nvml.EventData, nvml.Return) {
+	if len(s.results) == 0 {
+		close(s.stop)
+		return nvml.EventData{}, nvml.ERROR_TIMEOUT
+	}
+	next := s.results[0]
+	s.results = s.results[1:]
+	if next.before != nil {
+		next.before()
+	}
+	return next.event, next.ret
+}
+
+func (*fakeHealthEventSet) Free() nvml.Return { return nvml.SUCCESS }
+
+const healthTestGPU = "GPU-A"
+
+func gpuWithRecoveryAction(action nvml.DeviceGpuRecoveryAction) *fakeFieldValuesDevice {
+	return &fakeFieldValuesDevice{
+		Device:          &fakeParentHandle{uuid: healthTestGPU},
+		supportedEvents: nvml.EventTypeXidCriticalError | nvml.EventTypeGpuRecoveryAction,
+		value:           recoveryActionValue(action),
+	}
+}
+
+func recoveryEvent(gpu nvml.Device) nvml.EventData {
+	return nvml.EventData{Device: gpu, EventType: nvml.EventTypeGpuRecoveryAction}
+}
+
+func xidEvent(gpu nvml.Device, xid uint64) nvml.EventData {
+	return nvml.EventData{Device: gpu, EventType: nvml.EventTypeXidCriticalError, EventData: xid}
+}
+
+func checkHealthReports(t *testing.T, gpu *fakeFieldValuesDevice, events []waitResult, want ...string) {
+	t.Helper()
+	t.Setenv(envDisableHealthChecks, "")
+	t.Setenv(envEnableHealthChecks, "")
+	device := &Device{Device: pluginapi.Device{ID: healthTestGPU}}
+	stop := make(chan any)
+	set := &fakeHealthEventSet{stop: stop, results: events}
+	manager := &nvmlResourceManager{nvml: &fakeNvmlLib{handle: gpu, set: set}}
+	health := make(chan HealthEvent, len(events)+1)
+	require.NoError(t, manager.checkHealth(stop, Devices{device.ID: device}, health))
+	require.Len(t, health, len(want))
+	for _, status := range want {
+		require.Equal(t, HealthEvent{Device: device, Health: status}, <-health)
+	}
+}
+
+// A failed event wait or UUID lookup makes the checker report a healthy GPU
+// as unhealthy. The next recovery event must read the action again so the GPU
+// can return to Healthy when the action is NONE.
+func TestCheckHealthRecoversAfterGlobalError(t *testing.T) {
+	for name, failure := range map[string]waitResult{
+		"event wait fails":        {ret: nvml.ERROR_UNKNOWN},
+		"event UUID lookup fails": {event: recoveryEvent(&fakeParentHandle{ret: nvml.ERROR_UNKNOWN})},
+	} {
+		t.Run(name, func(t *testing.T) {
+			gpu := gpuWithRecoveryAction(nvml.GPU_RECOVERY_ACTION_NONE)
+			checkHealthReports(t, gpu, []waitResult{failure, {event: recoveryEvent(gpu)}},
+				pluginapi.Healthy, pluginapi.Unhealthy, pluginapi.Healthy)
+			require.Equal(t, 2, gpu.reads)
+		})
+	}
+}
+
+// An ignored XID and the recovery event that follows it must not trigger a
+// read, even with a drain pending. An enabled XID must detect the drain.
+// Once it clears, one recovery event restores health. A duplicate skips the read.
+func TestCheckHealthXIDAllowlistAndRecovery(t *testing.T) {
+	gpu := gpuWithRecoveryAction(nvml.GPU_RECOVERY_ACTION_NONE)
+	recovery := recoveryEvent(gpu)
+	checkHealthReports(t, gpu, []waitResult{
+		{event: xidEvent(gpu, 43), before: func() {
+			gpu.value = recoveryActionValue(nvml.GPU_RECOVERY_ACTION_DRAIN_AND_RESET)
+		}},
+		{event: recovery},
+		{event: xidEvent(gpu, 79), before: func() {
+			require.Equal(t, 1, gpu.reads, "ignored XID and recovery event must skip the read")
+		}},
+		{event: recovery, before: func() {
+			require.Equal(t, 2, gpu.reads, "enabled XID must read the drain action")
+			gpu.value = recoveryActionValue(nvml.GPU_RECOVERY_ACTION_NONE)
+		}},
+		{event: recovery, before: func() {
+			require.Equal(t, 3, gpu.reads, "first recovery event after the enabled XID must read NONE")
+		}},
+	}, pluginapi.Healthy, pluginapi.Unhealthy, pluginapi.Healthy)
+	require.Equal(t, 3, gpu.reads, "duplicate recovery event must skip the read")
+}
+
+// A drain can start before the plugin does. The startup check must report
+// the GPU as unhealthy, then a recovery event must restore it to healthy
+// when the drain clears, even if the plugin never received an XID.
+func TestCheckHealthRecoveryPendingAtStartup(t *testing.T) {
+	gpu := gpuWithRecoveryAction(nvml.GPU_RECOVERY_ACTION_DRAIN_AND_RESET)
+	checkHealthReports(t, gpu, []waitResult{
+		{event: recoveryEvent(gpu), before: func() {
+			gpu.value = recoveryActionValue(nvml.GPU_RECOVERY_ACTION_NONE)
+		}},
+	}, pluginapi.Unhealthy, pluginapi.Healthy)
+	require.Equal(t, 2, gpu.reads)
+}
+
+// The checker must register only for events the GPU supports. On XID 79,
+// a recovery-capable GPU reads the action and stays healthy on NONE.
+// An XID-only GPU must report Unhealthy without reading the action.
+func TestCheckHealthRecoveryEventSupport(t *testing.T) {
+	const xid = nvml.EventTypeXidCriticalError
+	for _, tc := range []struct {
+		name      string
+		supported uint64
+		reports   []string
+		reads     int
+	}{
+		{"XID and recovery", xid | nvml.EventTypeGpuRecoveryAction, []string{pluginapi.Healthy, pluginapi.Healthy}, 2},
+		{"XID only", xid, []string{pluginapi.Unhealthy}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			gpu := gpuWithRecoveryAction(nvml.GPU_RECOVERY_ACTION_NONE)
+			gpu.supportedEvents = tc.supported
+			checkHealthReports(t, gpu, []waitResult{{event: xidEvent(gpu, 79)}}, tc.reports...)
+			require.Equal(t, tc.supported, gpu.registeredEvents)
+			require.Equal(t, tc.reads, gpu.reads)
+		})
+	}
 }
