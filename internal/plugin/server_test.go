@@ -22,6 +22,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	pluginapi "k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
@@ -374,4 +375,69 @@ func createSocket(t *testing.T, path string, live bool) {
 	}
 	listener.(*net.UnixListener).SetUnlinkOnClose(false)
 	require.NoError(t, listener.Close())
+}
+
+type healthResponseStream struct {
+	pluginapi.DevicePlugin_ListAndWatchServer
+	receive func(*pluginapi.ListAndWatchResponse)
+}
+
+func (s healthResponseStream) Send(response *pluginapi.ListAndWatchResponse) error {
+	s.receive(response)
+	return nil
+}
+
+// ListAndWatch must report the same GPU as Healthy due to its initial status,
+// then Unhealthy, then Healthy again after recovery due to the health values
+// received. The test queues both updates before calling ListAndWatch, so the
+// channel needs two slots.
+func TestListAndWatchReportsRecovery(t *testing.T) {
+	device := &rm.Device{Device: pluginapi.Device{ID: "GPU-A", Health: pluginapi.Healthy}}
+	plugin := &nvidiaDevicePlugin{
+		rm:     &rm.ResourceManagerMock{DevicesFunc: func() rm.Devices { return rm.Devices{device.ID: device} }},
+		health: make(chan rm.HealthEvent, 2),
+		stop:   make(chan any),
+	}
+	plugin.health <- rm.HealthEvent{Device: device, Health: pluginapi.Unhealthy}
+	plugin.health <- rm.HealthEvent{Device: device, Health: pluginapi.Healthy}
+
+	var reports []string
+	stream := healthResponseStream{receive: func(response *pluginapi.ListAndWatchResponse) {
+		require.Len(t, response.Devices, 1)
+		require.Equal(t, device.ID, response.Devices[0].ID)
+		reports = append(reports, response.Devices[0].Health)
+		if len(plugin.health) == 0 {
+			close(plugin.stop)
+		}
+	}}
+	require.NoError(t, plugin.ListAndWatch(&pluginapi.Empty{}, stream))
+	require.Equal(t, []string{pluginapi.Healthy, pluginapi.Unhealthy, pluginapi.Healthy}, reports)
+}
+
+// Stopping immediately after Start must let the health worker exit on that run's stop channel.
+func TestHealthWorkerStopsAfterImmediateShutdown(t *testing.T) {
+	ctx := t.Context()
+	exited := make(chan struct{})
+	manager := &rm.ResourceManagerMock{CheckHealthFunc: func(stop <-chan any, _ chan<- rm.HealthEvent) error {
+		select {
+		case <-stop:
+			close(exited)
+		case <-ctx.Done():
+		}
+		return nil
+	}}
+	plugin := &nvidiaDevicePlugin{ctx: ctx, rm: manager, socket: filepath.Join(t.TempDir(), "dp.sock")}
+	require.NoError(t, plugin.Start(""))
+	stop, health := plugin.stop, plugin.health
+	require.NoError(t, plugin.Stop())
+
+	select {
+	case <-exited:
+	case <-time.After(5 * time.Second):
+		t.Fatal("health worker did not observe shutdown")
+	}
+	calls := manager.CheckHealthCalls()
+	require.Len(t, calls, 1)
+	require.Equal(t, (<-chan any)(stop), calls[0].Stop)
+	require.Equal(t, (chan<- rm.HealthEvent)(health), calls[0].Health)
 }
