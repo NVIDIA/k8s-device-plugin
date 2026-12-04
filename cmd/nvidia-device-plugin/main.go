@@ -41,11 +41,12 @@ import (
 )
 
 type options struct {
-	flags           []cli.Flag
-	configFile      string
-	kubeletSocket   string
-	cdiFeatureFlags cli.StringSlice
-	cdiDisableHooks cli.StringSlice
+	flags              []cli.Flag
+	migManagerNodeName string
+	configFile         string
+	kubeletSocket      string
+	cdiFeatureFlags    cli.StringSlice
+	cdiDisableHooks    cli.StringSlice
 }
 
 func main() {
@@ -59,6 +60,12 @@ func main() {
 	}
 
 	c.Flags = []cli.Flag{
+		&cli.StringFlag{
+			Name:        "mig-manager-node-name",
+			Usage:       "wait for MIG Manager on this node to confirm its configuration for the current boot (requires host root at /host)",
+			EnvVars:     []string{"MIG_MANAGER_NODE_NAME"},
+			Destination: &o.migManagerNodeName,
+		},
 		&cli.StringFlag{
 			Name:    "mig-strategy",
 			Value:   spec.MigStrategyNone,
@@ -298,6 +305,7 @@ restart:
 		return fmt.Errorf("error starting plugins: %v", err)
 	}
 	started = true
+	restartTimeout = nil
 
 	if restartPlugins {
 		klog.Infof("Failed to start one or more plugins. Retrying in 30s...")
@@ -355,6 +363,14 @@ func startPlugins(c *cli.Context, o *options) ([]plugin.Interface, bool, error) 
 		return nil, false, fmt.Errorf("unable to load config: %v", err)
 	}
 	spec.DisableResourceNamingInConfig(config)
+
+	// Check before NVML discovery: waiting with a GPU handle open can interfere with MIG restoration.
+	if o.migManagerNodeName != "" {
+		if err := checkMIGManagerBoot(c.Context, o.migManagerNodeName); err != nil {
+			klog.Warningf("Deferring device plugin registration: %v", err)
+			return nil, true, nil
+		}
+	}
 
 	driverRoot := root(*config.Flags.Plugin.ContainerDriverRoot)
 	// We construct an NVML library specifying the path to libnvidia-ml.so.1
