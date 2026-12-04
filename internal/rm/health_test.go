@@ -24,6 +24,7 @@ import (
 
 	"github.com/NVIDIA/go-nvml/pkg/nvml"
 	"github.com/stretchr/testify/require"
+	"k8s.io/klog/v2"
 	pluginapi "k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 )
 
@@ -572,10 +573,18 @@ func recoveryActionValue(action nvml.DeviceGpuRecoveryAction) nvml.FieldValue {
 }
 
 func TestSendGpuRecoveryActionHealth(t *testing.T) {
+	const busID = "00000000:C1:00.0"
+	var pciInfo nvml.PciInfo
+	for i := range len(busID) {
+		pciInfo.BusId[i] = int8(busID[i])
+	}
+
 	testCases := []struct {
 		description string
 		gpu         *fakeFieldValuesDevice
 		expected    string
+		pciRet      nvml.Return
+		wantBusID   string
 	}{
 		{
 			description: "no recovery action",
@@ -583,9 +592,18 @@ func TestSendGpuRecoveryActionHealth(t *testing.T) {
 			expected:    pluginapi.Healthy,
 		},
 		{
-			description: "IMEX domain recovery",
+			description: "IMEX domain recovery with PCI bus ID",
 			gpu:         &fakeFieldValuesDevice{value: recoveryActionValue(nvml.GPU_RECOVERY_ACTION_RECOVER_IMEX_DOMAIN)},
 			expected:    pluginapi.Healthy,
+			pciRet:      nvml.SUCCESS,
+			wantBusID:   busID,
+		},
+		{
+			description: "IMEX domain recovery with failed PCI lookup",
+			gpu:         &fakeFieldValuesDevice{value: recoveryActionValue(nvml.GPU_RECOVERY_ACTION_RECOVER_IMEX_DOMAIN)},
+			expected:    pluginapi.Healthy,
+			pciRet:      nvml.ERROR_NOT_SUPPORTED,
+			wantBusID:   "unknown",
 		},
 		{
 			description: "GPU reset",
@@ -615,9 +633,24 @@ func TestSendGpuRecoveryActionHealth(t *testing.T) {
 			mig2 := &Device{Device: pluginapi.Device{ID: "MIG-GPU-A/2/0"}}
 			health := make(chan HealthEvent, 2)
 
-			healthy := sendGpuRecoveryActionHealth(make(chan any), tc.gpu, "GPU-A", []*Device{mig1, mig2}, health)
+			var logs strings.Builder
+			t.Cleanup(klog.CaptureState().Restore)
+			klog.LogToStderr(false)
+			klog.SetOutput(&logs)
 
+			lookupCalled := false
+			getPCIInfo := func() (nvml.PciInfo, nvml.Return) {
+				lookupCalled = true
+				return pciInfo, tc.pciRet
+			}
+			healthy := sendGpuRecoveryActionHealth(make(chan any), tc.gpu, "GPU-A", []*Device{mig1, mig2}, health, getPCIInfo)
+
+			require.Equal(t, tc.wantBusID != "", lookupCalled)
+			if tc.wantBusID != "" {
+				require.Contains(t, logs.String(), "pciBusId="+tc.wantBusID+")")
+			}
 			require.Equal(t, tc.expected == pluginapi.Healthy, healthy)
+			require.Len(t, health, 2)
 			require.Equal(t, HealthEvent{Device: mig1, Health: tc.expected}, <-health)
 			require.Equal(t, HealthEvent{Device: mig2, Health: tc.expected}, <-health)
 		})
