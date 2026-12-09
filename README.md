@@ -325,6 +325,10 @@ options outside of this section are shared.
   Details for the
   rationale behind this strategy can be found
   [here](https://docs.google.com/document/d/1uXVF-NWZQXgP1MLb87_kMkQvidpnkNWicdpO2l9g-fw/edit#heading=h.b3ti65rojfy5).
+  This strategy does not work in pods that use a user namespace (`hostUsers: false`):
+  the kubelet adds the pod's ID mappings to every mount, and `/dev/null`, the source of
+  these mounts, cannot be ID-mapped. For such pods, replace `volume-mounts` with `cdi-cri`;
+  listing both still adds the mounts.
   - `cdi-annotations`: CDI annotations are used to select the devices that are to be injected.
   Note that this does not require the NVIDIA Container Runtime, but does required a CDI-enabled container engine.
   - `cdi-cri`: the `CDIDevices` CRI field is used to select the CDI devices that are to be injected.
