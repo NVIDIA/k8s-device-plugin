@@ -199,9 +199,10 @@ func (plugin *nvidiaDevicePlugin) Start(kubeletSocket string) error {
 	}
 	klog.Infof("Registered device plugin for '%s' with Kubelet", plugin.rm.Resource())
 
+	stop, health := plugin.stop, plugin.health
 	go func() {
 		// TODO: add MPS health check
-		err := plugin.rm.CheckHealth(plugin.stop, plugin.health)
+		err := plugin.rm.CheckHealth(stop, health)
 		if err != nil {
 			klog.Errorf("Failed to start health check: %v; continuing with health checks disabled", err)
 		}
@@ -324,10 +325,14 @@ func (plugin *nvidiaDevicePlugin) ListAndWatch(e *pluginapi.Empty, s pluginapi.D
 		select {
 		case <-plugin.stop:
 			return nil
-		case d := <-plugin.health:
-			// FIXME: there is no way to recover from the Unhealthy state.
-			d.Health = pluginapi.Unhealthy
-			klog.Infof("'%s' device marked unhealthy: %s", plugin.rm.Resource(), d.ID)
+		case update := <-plugin.health:
+			d := plugin.rm.Devices().GetByID(update.ID)
+			if d == nil {
+				klog.Warningf("'%s' ignoring health update for unknown device: %s", plugin.rm.Resource(), update.ID)
+				continue
+			}
+			d.Health = update.Health
+			klog.Infof("'%s' device marked %s: %s", plugin.rm.Resource(), strings.ToLower(update.Health), d.ID)
 			if err := s.Send(&pluginapi.ListAndWatchResponse{Devices: plugin.apiDevices()}); err != nil {
 				return nil
 			}

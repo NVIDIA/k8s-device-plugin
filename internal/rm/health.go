@@ -17,20 +17,23 @@
 package rm
 
 import (
+	"encoding/binary"
 	"fmt"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/NVIDIA/go-nvml/pkg/nvml"
 	"k8s.io/klog/v2"
+	pluginapi "k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 )
 
 const (
 	// envDisableHealthChecks defines the environment variable that is checked to determine whether healthchecks
 	// should be disabled. If this envvar is set to "all" or contains the string "xids", healthchecks are
-	// disabled entirely. If set, the envvar is treated as a comma-separated list of Xids to ignore. Note that
-	// this is in addition to the Application errors that are already ignored.
+	// disabled entirely. If set, the envvar is treated as a comma-separated list of Xids to ignore. No Xids
+	// are ignored by default.
 	envDisableHealthChecks = "DP_DISABLE_HEALTHCHECKS"
 	// envEnableHealthChecks defines the environment variable that is checked to
 	// determine which XIDs should be explicitly enabled. XIDs specified here
@@ -39,6 +42,21 @@ const (
 	// are disabled.
 	envEnableHealthChecks = "DP_ENABLE_HEALTHCHECKS"
 )
+
+// eventWaitTimeoutMilliseconds bounds each wait for an NVML event so that the stop channel and
+// pending rechecks are checked regularly.
+const eventWaitTimeoutMilliseconds = 1000
+
+// recoveryRecheckWindow is how long a GPU that read healthy on a critical XID keeps being rechecked.
+// The driver can publish an updated recovery action after the XID notification, and there is no documented
+// bound on that lag. It is a variable so that tests can shorten it.
+// TODO: update this to the maximum confirmed duration a recovery action can lag behind an XID notification.
+var recoveryRecheckWindow = 10 * time.Second
+
+type gpuHealthState struct {
+	healthy      bool      // Last health reported to kubelet.
+	recheckUntil time.Time // Zero means no follow-up read is pending.
+}
 
 type placedDevice struct {
 	parentUUID string
@@ -53,14 +71,16 @@ func groupByParent(devices []placedDevice) map[string][]*Device {
 	return grouped
 }
 
-func matchesMigEvent(deviceGI, deviceCI, eventGI, eventCI uint32) bool {
-	giMatches := eventGI == nvml.GPU_INSTANCE_ID_ANY || deviceGI == eventGI
-	ciMatches := eventCI == nvml.COMPUTE_INSTANCE_ID_ANY || deviceCI == eventCI
-	return giMatches && ciMatches
+// withHealth returns a copy of d with the specified health. Only ListAndWatch may write the health of
+// the managed devices, so the health checks send copies and ListAndWatch applies them by ID.
+func withHealth(d *Device, health string) *Device {
+	c := d.DeepCopy()
+	c.Health = health
+	return c
 }
 
-// CheckHealth performs health checks on a set of devices, writing to the 'unhealthy' channel with any unhealthy devices
-func (r *nvmlResourceManager) checkHealth(stop <-chan any, devices Devices, unhealthy chan<- *Device) error {
+// CheckHealth performs health checks on a set of devices, writing device health updates to the 'health' channel
+func (r *nvmlResourceManager) checkHealth(stop <-chan any, devices Devices, health chan<- *Device) error {
 	xids := getDisabledHealthCheckXids()
 	if xids.IsAllDisabled() {
 		return nil
@@ -91,19 +111,21 @@ func (r *nvmlResourceManager) checkHealth(stop <-chan any, devices Devices, unhe
 	}()
 
 	placedDevices := make([]placedDevice, 0, len(devices))
-	deviceIDToGiMap := make(map[string]uint32)
-	deviceIDToCiMap := make(map[string]uint32)
 
-	eventMask := uint64(nvml.EventTypeXidCriticalError | nvml.EventTypeDoubleBitEccError | nvml.EventTypeSingleBitEccError)
+	// Track the last reported health via recovery action of each parent GPU.
+	// Recovery-action events are ignored while a GPU is marked healthy, unless a recheck is pending.
+	gpuStates := make(map[string]*gpuHealthState)
+	// The follow-up read of a pending recheck has no event to take the GPU handle from.
+	registeredGPUs := make(map[string]nvml.Device)
+
+	eventMask := uint64(nvml.EventTypeXidCriticalError | nvml.EventTypeGpuRecoveryAction | nvml.EventTypeDoubleBitEccError | nvml.EventTypeSingleBitEccError)
 	for _, d := range devices {
-		uuid, gi, ci, err := r.getDevicePlacement(d)
+		uuid, _, _, err := r.getDevicePlacement(d)
 		if err != nil {
 			klog.Warningf("Could not determine device placement for %v: %v; Marking it unhealthy.", d.ID, err)
-			unhealthy <- d
+			health <- withHealth(d, pluginapi.Unhealthy)
 			continue
 		}
-		deviceIDToGiMap[d.ID] = gi
-		deviceIDToCiMap[d.ID] = ci
 		placedDevices = append(placedDevices, placedDevice{parentUUID: uuid, device: d})
 	}
 	parentToDeviceMap := groupByParent(placedDevices)
@@ -113,7 +135,7 @@ func (r *nvmlResourceManager) checkHealth(stop <-chan any, devices Devices, unhe
 		if ret != nvml.SUCCESS {
 			klog.Infof("unable to get device handle from UUID: %v; marking it as unhealthy", ret)
 			for _, d := range subdevices {
-				unhealthy <- d
+				health <- withHealth(d, pluginapi.Unhealthy)
 			}
 			continue
 		}
@@ -122,8 +144,13 @@ func (r *nvmlResourceManager) checkHealth(stop <-chan any, devices Devices, unhe
 		if ret != nvml.SUCCESS {
 			klog.Infof("unable to determine the supported events for %v: %v; marking it as unhealthy", parentUUID, ret)
 			for _, d := range subdevices {
-				unhealthy <- d
+				health <- withHealth(d, pluginapi.Unhealthy)
 			}
+			continue
+		}
+
+		if supportedEvents&nvml.EventTypeGpuRecoveryAction == 0 {
+			klog.Warningf("Device %v does not support GPU recovery action events; skipping its health checks", parentUUID)
 			continue
 		}
 
@@ -134,7 +161,15 @@ func (r *nvmlResourceManager) checkHealth(stop <-chan any, devices Devices, unhe
 		case ret != nvml.SUCCESS:
 			klog.Infof("Marking device %v as unhealthy: %v", parentUUID, ret)
 			for _, d := range subdevices {
-				unhealthy <- d
+				health <- withHealth(d, pluginapi.Unhealthy)
+			}
+		default:
+			// Only GPUs that successfully registered for events are added to gpuStates.
+			// A recovery action may be pending from before the plugin started. The XID that
+			// caused it is unknown, so the ignorelist cannot be applied.
+			registeredGPUs[parentUUID] = gpu
+			gpuStates[parentUUID] = &gpuHealthState{
+				healthy: sendGpuRecoveryActionHealth(stop, gpu, parentUUID, subdevices, health),
 			}
 		}
 	}
@@ -146,59 +181,130 @@ func (r *nvmlResourceManager) checkHealth(stop <-chan any, devices Devices, unhe
 		default:
 		}
 
-		e, ret := eventSet.Wait(5000)
+		// A recovery action published without an event reaching the plugin is caught by one
+		// follow-up read once the recheck window of a GPU closes.
+		// This is in case an XID notification's recovery action change lags behind it.
+		for parentUUID, state := range gpuStates {
+			if state.recheckUntil.IsZero() || time.Now().Before(state.recheckUntil) {
+				continue
+			}
+			state.recheckUntil = time.Time{}
+			state.healthy = sendGpuRecoveryActionHealth(stop, registeredGPUs[parentUUID], parentUUID, parentToDeviceMap[parentUUID], health)
+		}
+
+		e, ret := eventSet.Wait(eventWaitTimeoutMilliseconds)
 		if ret == nvml.ERROR_TIMEOUT {
 			continue
 		}
 		if ret != nvml.SUCCESS {
 			klog.Infof("Error waiting for event: %v; Marking all devices as unhealthy", ret)
 			for _, d := range devices {
-				unhealthy <- d
+				health <- withHealth(d, pluginapi.Unhealthy)
 			}
+			recordAllGPUStatesUnhealthy(gpuStates)
 			continue
 		}
 
-		if e.EventType != nvml.EventTypeXidCriticalError {
-			klog.Infof("Skipping non-nvmlEventTypeXidCriticalError event: %+v", e)
+		if e.EventType != nvml.EventTypeXidCriticalError && e.EventType != nvml.EventTypeGpuRecoveryAction {
+			klog.Infof("Skipping non-nvmlEventTypeXidCriticalError and non-nvmlEventTypeGpuRecoveryAction event: %+v", e)
 			continue
 		}
 
-		if xids.IsDisabled(e.EventData) {
+		if e.EventType == nvml.EventTypeXidCriticalError && xids.IsDisabled(e.EventData) {
 			klog.Infof("Skipping event %+v", e)
 			continue
 		}
 
 		klog.Infof("Processing event %+v", e)
-		eventUUID, ret := e.Device.GetUUID()
+		parentUUID, ret := e.Device.GetUUID()
 		if ret != nvml.SUCCESS {
 			// If we cannot reliably determine the device UUID, we mark all devices as unhealthy.
 			klog.Infof("Failed to determine uuid for event %v: %v; Marking all devices as unhealthy.", e, ret)
 			for _, d := range devices {
-				unhealthy <- d
+				health <- withHealth(d, pluginapi.Unhealthy)
 			}
+			recordAllGPUStatesUnhealthy(gpuStates)
 			continue
 		}
 
-		ds, exists := parentToDeviceMap[eventUUID]
+		ds := parentToDeviceMap[parentUUID]
+		state, exists := gpuStates[parentUUID]
 		if !exists {
-			klog.Infof("Ignoring event for unexpected device: %v", eventUUID)
+			klog.Infof("Ignoring event for unexpected device: %v", parentUUID)
 			continue
 		}
 
-		for _, d := range ds {
-			if d.IsMigDevice() {
-				gi := deviceIDToGiMap[d.ID]
-				ci := deviceIDToCiMap[d.ID]
-				if !matchesMigEvent(gi, ci, e.GpuInstanceId, e.ComputeInstanceId) {
-					continue
-				}
-				klog.Infof("Event for mig device %v (gi=%v, ci=%v)", d.ID, gi, ci)
-			}
-
-			klog.Infof("XidCriticalError: Xid=%d on Device=%s; marking device as unhealthy.", e.EventData, d.ID)
-			unhealthy <- d
+		isCriticalXID := e.EventType == nvml.EventTypeXidCriticalError
+		// Ignored XIDs were skipped above, and the recovery action they cause must stay ignored too.
+		// A recovery-action event is therefore only read while the GPU is unhealthy, so the plugin can
+		// report when it recovers, or while a recheck is pending after a critical XID.
+		if !isCriticalXID && state.healthy && time.Now().After(state.recheckUntil) {
+			continue
+		}
+		state.healthy = sendGpuRecoveryActionHealth(stop, e.Device, parentUUID, ds, health)
+		switch {
+		case !state.healthy:
+			state.recheckUntil = time.Time{}
+		case isCriticalXID:
+			// There is no ordering guarantee between XID and recovery action notifications. If the
+			// recovery action lags behind the XID notification, this read returned a stale NONE.
+			state.recheckUntil = time.Now().Add(recoveryRecheckWindow)
 		}
 	}
+}
+
+// recordAllGPUStatesUnhealthy makes the next recovery-action event of every GPU read the action
+// again, so that GPUs marked unhealthy by a global error can return to healthy.
+func recordAllGPUStatesUnhealthy(gpuStates map[string]*gpuHealthState) {
+	for _, state := range gpuStates {
+		state.healthy = false
+		state.recheckUntil = time.Time{}
+	}
+}
+
+// sendGpuRecoveryActionHealth marks the subdevices of a GPU healthy or unhealthy according to the GPU's
+// current recovery action, and returns whether they were marked healthy. A recovery action applies to
+// the whole GPU, so all of its MIG subdevices follow it. Sending stops once stop is closed.
+func sendGpuRecoveryActionHealth(stop <-chan any, gpu nvml.Device, parentUUID string, devices []*Device, health chan<- *Device) bool {
+	status := pluginapi.Unhealthy
+	action, err := getGpuRecoveryAction(gpu)
+	switch {
+	case err != nil:
+		klog.Infof("Failed to read the GPU recovery action for %v: %v; marking its subdevices as unhealthy", parentUUID, err)
+	case action == nvml.GPU_RECOVERY_ACTION_NONE:
+		status = pluginapi.Healthy
+	case action == nvml.GPU_RECOVERY_ACTION_RECOVER_IMEX_DOMAIN:
+		klog.Infof("NVML reports RECOVER_IMEX_DOMAIN for GPU %s; the IMEX domain requires recovery, treating this action as non-fatal for GPU scheduling", parentUUID)
+		status = pluginapi.Healthy
+	default:
+		klog.Infof("GPU recovery action %d present on %v; marking its subdevices as unhealthy", action, parentUUID)
+	}
+	for _, d := range devices {
+		select {
+		case health <- withHealth(d, status):
+		case <-stop:
+			return false
+		}
+	}
+	return status == pluginapi.Healthy
+}
+
+// getGpuRecoveryAction returns the recovery action that the driver currently presents for a GPU.
+func getGpuRecoveryAction(gpu nvml.Device) (nvml.DeviceGpuRecoveryAction, error) {
+	values := []nvml.FieldValue{{FieldId: nvml.FI_DEV_GET_GPU_RECOVERY_ACTION}}
+	if ret := gpu.GetFieldValues(values); ret != nvml.SUCCESS {
+		return 0, fmt.Errorf("failed to get field values: %v", ret)
+	}
+	value := values[0]
+	//nolint:gosec  // NVML return codes are small non-negative values.
+	if ret := nvml.Return(value.NvmlReturn); ret != nvml.SUCCESS {
+		return 0, fmt.Errorf("failed to get GPU recovery action: %v", ret)
+	}
+	if value.ValueType != uint32(nvml.VALUE_TYPE_UNSIGNED_INT) {
+		return 0, fmt.Errorf("unexpected value type for GPU recovery action: %v", value.ValueType)
+	}
+	//nolint:gosec  // GPU recovery actions are small enum values.
+	return nvml.DeviceGpuRecoveryAction(binary.NativeEndian.Uint32(value.Value[:4])), nil
 }
 
 const allXIDs = 0
@@ -250,11 +356,10 @@ func (h disabledXIDs) IsDisabled(xid uint64) bool {
 // getDisabledHealthCheckXids returns the XIDs that should be ignored.
 // Here we combine the following (in order of precedence):
 // * A list of explicitly disabled XIDs (including all XIDs)
-// * A list of hardcoded disabled XIDs
 // * A list of explicitly enabled XIDs (including all XIDs)
 //
 // Note that if an XID is explicitly enabled, this takes precedence over it
-// having been disabled either explicitly or implicitly.
+// having been disabled.
 func getDisabledHealthCheckXids() disabledXIDs {
 	disabled := newHealthCheckXIDs(
 		// TODO: We should not read the envvar here directly, but instead
@@ -266,23 +371,6 @@ func getDisabledHealthCheckXids() disabledXIDs {
 		// "upgrade" this to a top-level config option.
 		strings.Split(strings.ToLower(os.Getenv(envEnableHealthChecks)), ",")...,
 	)
-
-	// Add the list of hardcoded disabled (ignored) XIDs:
-	// FIXME: formalize the full list and document it.
-	// https://docs.nvidia.com/deploy/xid-errors/latest/analyzing-xid-catalog.html
-	// Application errors: the GPU should still be healthy
-	ignoredXids := []uint64{
-		13, // Graphics Engine Exception
-		31, // GPU memory page fault
-		32, // PBDMA Error
-		43, // GPU stopped processing
-		45, // Preemptive cleanup, due to previous errors
-		68, // Video processor exception
-		69, // Graphics Engine Class Error
-	}
-	for _, ignored := range ignoredXids {
-		disabled[ignored] = true
-	}
 
 	// Explicitly ENABLE specific XIDs,
 	for enabled := range enabled {
