@@ -46,3 +46,11 @@
 {{- $error = printf "%s\nSee: https://helm.sh/docs/helm/helm_install/#options" $error }}
 {{- fail $error }}
 {{- end }}
+
+{{- if and .Values.devicePlugin.enabled .Values.mps.disableMPS (eq (include "nvidia-device-plugin.configMapRequestsMPS" . | trim) "true") }}
+{{- $error := "" }}
+{{- $error = printf "%s\n'mps.disableMPS' is set to true, but at least one entry in 'config.map' enables MPS sharing." $error }}
+{{- $error = printf "%s\nThe device plugin would fail to start on nodes using such a config." $error }}
+{{- $error = printf "%s\nEither remove the MPS sharing configuration from 'config.map' or set 'mps.disableMPS=false'." $error }}
+{{- fail $error }}
+{{- end }}

@@ -292,6 +292,9 @@
     "mps": {
       "type": "object",
       "properties": {
+        "disableMPS": {
+          "type": "boolean"
+        },
         "enableHostNetwork": {
           "type": [
             "boolean",

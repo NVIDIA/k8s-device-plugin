@@ -856,6 +856,50 @@ func TestDevicePluginDaemonsetAffinityTemplateRendered(t *testing.T) {
 	}
 }
 
+func TestDisableMPSWithMPSSharingConfig(t *testing.T) {
+	helmChartPath, err := filepath.Abs("../../deployments/helm/nvidia-device-plugin")
+	require.NoError(t, err)
+
+	testCases := []struct {
+		description string
+		options     map[string]string
+		template    string
+		expectError bool
+	}{
+		{
+			description: "device plugin enabled is rejected",
+			template:    "templates/daemonset-device-plugin.yml",
+			expectError: true,
+		},
+		{
+			// GFD reads the sharing config only for labels and needs no MPS control daemon.
+			description: "standalone GFD is allowed",
+			options:     map[string]string{"devicePlugin.enabled": "false", "gfd.enabled": "true"},
+			template:    "templates/daemonset-gfd.yml",
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.description, func(t *testing.T) {
+			values := map[string]string{"mps.disableMPS": "true"}
+			maps.Copy(values, tc.options)
+			options := &helm.Options{
+				SetValues:      values,
+				SetStrValues:   map[string]string{"config.map.default": mpsSharingConfig},
+				KubectlOptions: k8s.NewKubectlOptions("", "", "k8s-device-plugin-test"),
+				Logger:         logger.Discard,
+			}
+
+			_, err := helm.RenderTemplateE(t, options, helmChartPath, "nvidia-device-plugin", []string{tc.template})
+			if tc.expectError {
+				require.ErrorContains(t, err, "'mps.disableMPS' is set to true, but at least one entry in 'config.map' enables MPS sharing.")
+				return
+			}
+			require.NoError(t, err)
+		})
+	}
+}
+
 // Helm 3.18 switched JSON schema validators, so the error names a value as
 // "/devicePlugin/enableHostNetwork" from then on and as "devicePlugin.enableHostNetwork" before it.
 // envVarsNamed returns every match because duplicate entries break strategic merge patches on helm upgrade.
