@@ -21,6 +21,8 @@
     - [With CUDA Time-Slicing](#with-cuda-time-slicing)
     - [With CUDA MPS](#with-cuda-mps)
   - [IMEX Support](#imex-support)
+- [Health Checks](#health-checks)
+  - [Known Limitations](#known-limitations)
 - [Catalog of Labels](#catalog-of-labels)
 - [Deployment via `helm`](#deployment-via-helm)
   - [Configuring the device plugin's `helm` chart](#configuring-the-device-plugins-helm-chart)
@@ -73,7 +75,7 @@ Please note that:
 
 The list of prerequisites for running the NVIDIA device plugin is described below:
 
-- NVIDIA drivers ~= 384.81
+- NVIDIA drivers >= 570.86.15
 - nvidia-docker >= 2.0 || nvidia-container-toolkit >= 1.7.0 (>= 1.11.0 to use integrated GPUs on Tegra-based systems)
 - nvidia-container-runtime configured as the default low-level runtime
 - Kubernetes version >= 1.10
@@ -618,6 +620,43 @@ the `imex.channelIDs` and `imex.required` configuration options.
 For the containerized NVIDIA GPU Device Plugin running to be able to successfully
 discover available IMEX channels, the corresponding device nodes must be available
 to the container.
+
+## Health Checks
+
+The NVIDIA device plugin monitors each GPU for critical XID errors and for
+changes to the [GPU recovery action](https://docs.nvidia.com/deploy/a100-gpu-mem-error-mgmt/latest/error-recovery-and-response-flags.html) reported by the driver. When the plugin reads
+a recovery action other than `NONE` or `RECOVER_IMEX_DOMAIN`, it marks the GPU,
+and every MIG device on it, as unhealthy, and the kubelet stops allocating it.
+When the recovery action returns to `NONE`, the plugin marks the GPU as healthy
+again.
+
+The plugin reads the recovery action of a GPU at startup, after each critical
+XID that is not ignored, and for a short period after such an XID, to catch a
+recovery action that the driver publishes late. While a GPU is marked unhealthy,
+the plugin also reads the recovery action each time the driver reports a change.
+
+Two environment variables control which XIDs the plugin reacts to:
+
+- `DP_DISABLE_HEALTHCHECKS`: a comma-separated list of XIDs to ignore. Setting
+  it to `all` disables health checks entirely. It is unset by default, so no
+  XIDs are ignored.
+- `DP_ENABLE_HEALTHCHECKS`: a comma-separated list of XIDs to react to even if
+  `DP_DISABLE_HEALTHCHECKS` ignores them. For example, setting
+  `DP_DISABLE_HEALTHCHECKS=all` and `DP_ENABLE_HEALTHCHECKS=79` makes the
+  plugin react only to XID 79.
+
+### Known Limitations
+
+- Health checks are not supported on GPUs of the Maxwell architecture or older. The
+  plugin still advertises these GPUs to the kubelet, but does not monitor their
+  health.
+- Ignoring an XID does not guarantee that it cannot mark a GPU unhealthy, and
+  setting `DP_DISABLE_HEALTHCHECKS` is discouraged. The driver reports a single
+  recovery action for the whole GPU and does not record which XID caused it. If
+  an ignored XID leaves a recovery action in place, the plugin sees that action
+  the next time it reads the GPU: at startup, after an XID that is not ignored,
+  or during the short period that follows such an XID. The GPU is then marked
+  unhealthy even though the recovery action came from an ignored XID.
 
 ## Catalog of Labels
 

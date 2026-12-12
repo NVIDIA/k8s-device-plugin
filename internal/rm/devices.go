@@ -22,6 +22,7 @@ import (
 	"strconv"
 	"strings"
 
+	"google.golang.org/protobuf/proto"
 	"k8s.io/klog/v2"
 	pluginapi "k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 )
@@ -102,6 +103,20 @@ func BuildDevice(index string, d deviceInfo) (*Device, error) {
 	}
 
 	return &dev, nil
+}
+
+// DeepCopy returns a copy of d that shares no memory with d.
+func (d *Device) DeepCopy() *Device {
+	c := &Device{
+		Paths:             slices.Clone(d.Paths),
+		Index:             d.Index,
+		TotalMemory:       d.TotalMemory,
+		ComputeCapability: d.ComputeCapability,
+		Replicas:          d.Replicas,
+	}
+	// The embedded pluginapi.Device holds protobuf internal state that must not be copied by value.
+	proto.Merge(&c.Device, &d.Device)
+	return c
 }
 
 // Contains checks if Devices contains devices matching all ids.
