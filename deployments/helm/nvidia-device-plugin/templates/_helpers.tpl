@@ -154,6 +154,25 @@ Check whether the SYS_ADMIN capability should be included.
 {{- end -}}
 
 {{/*
+List the flags maps of an embedded config. Keys are matched case-insensitively,
+like the plugin's config decoder does. When several keys match, the decoder
+applies them in sorted key order, so the last one wins. Helm ranges over map
+keys in the same order, so callers keep the last value they see.
+*/}}
+{{- define "nvidia-device-plugin.embeddedConfigFlags" -}}
+{{- $result := list -}}
+{{- $config := . | fromYaml -}}
+{{- if kindIs "map" $config -}}
+  {{- range $key, $value := $config -}}
+    {{- if and (eq (lower $key) "flags") (kindIs "map" $value) -}}
+      {{- $result = append $result $value -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- toYaml $result -}}
+{{- end }}
+
+{{/*
 Check if migStrategy (from all possible configurations) is "none"
 */}}
 {{- define "nvidia-device-plugin.allPossibleMigStrategiesAreNone" -}}
@@ -162,15 +181,20 @@ Check if migStrategy (from all possible configurations) is "none"
   {{- if ne .Values.migStrategy "none" -}}
     {{- $result = false -}}
   {{- end -}}
-{{- else if eq (include "nvidia-device-plugin.hasConfigMap" .) "true" -}}
+{{- else if .Values.config.name -}}
     {{- $result = false -}}
 {{- else -}}
   {{- range $name, $contents := $.Values.config.map -}}
-    {{- $config := $contents | fromYaml -}}
-    {{- if $config.flags -}}
-      {{- if ne $config.flags.migStrategy "none" -}}
-        {{- $result = false -}}
+    {{- $migStrategy := "none" -}}
+    {{- range $flags := include "nvidia-device-plugin.embeddedConfigFlags" $contents | fromYamlArray -}}
+      {{- range $key, $value := $flags -}}
+        {{- if eq (lower $key) "migstrategy" -}}
+          {{- $migStrategy = $value | default "none" | toString -}}
+        {{- end -}}
       {{- end -}}
+    {{- end -}}
+    {{- if ne $migStrategy "none" -}}
+      {{- $result = false -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -184,19 +208,31 @@ Check if volume-mounts is included in the set of device-list-strategies
 {{- $result := false -}}
 {{- if .Values.deviceListStrategy -}}
   {{- $result = ( contains "volume-mounts" .Values.deviceListStrategy ) -}}
-{{- else if eq (include "nvidia-device-plugin.hasConfigMap" .) "true" -}}
+{{- else if .Values.config.name -}}
     {{- $result = true -}}
 {{- else -}}
   {{- range $name, $contents := $.Values.config.map -}}
-    {{- $config := $contents | fromYaml -}}
-    {{- if $config.flags -}}
-      {{- if $config.flags.plugin -}}
-        {{- if typeIs "string" $config.flags.plugin.deviceListStrategy }}
-          {{- $result = ( contains "volume-mounts" $config.flags.plugin.deviceListStrategy ) -}}
-        {{- else if typeIs "list" $config.flags.plugin.deviceListStrategy }}
-          {{- $result = ( has "volume-mounts" $config.flags.plugin.deviceListStrategy ) -}}
+    {{- $strategy := "" -}}
+    {{- range $flags := include "nvidia-device-plugin.embeddedConfigFlags" $contents | fromYamlArray -}}
+      {{- range $flagKey, $plugin := $flags -}}
+        {{- if eq (lower $flagKey) "plugin" -}}
+          {{- if kindIs "map" $plugin -}}
+            {{- range $key, $value := $plugin -}}
+              {{- if eq (lower $key) "deviceliststrategy" -}}
+                {{- $strategy = $value -}}
+              {{- end -}}
+            {{- end -}}
+          {{- else if kindIs "invalid" $plugin -}}
+            {{- /* A null plugin resets the decoded plugin flags. */ -}}
+            {{- $strategy = "" -}}
+          {{- end -}}
         {{- end -}}
       {{- end -}}
+    {{- end -}}
+    {{- if and (kindIs "string" $strategy) (contains "volume-mounts" $strategy) -}}
+      {{- $result = true -}}
+    {{- else if and (kindIs "slice" $strategy) (has "volume-mounts" $strategy) -}}
+      {{- $result = true -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
