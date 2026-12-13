@@ -771,6 +771,33 @@ func TestDevicePluginDaemonsetEmbeddedConfigCapabilities(t *testing.T) {
 			},
 			expectSysAdmin: true,
 		},
+		// When keys differ only in case, the plugin's decoder applies them in
+		// sorted key order and the last one wins. The chart follows the same rule.
+		{
+			description: "lowercase device list strategy key overrides volume-mounts",
+			jsonOptions: map[string]string{
+				"config.map": `{"default": "version: v1\nflags:\n  plugin:\n    DeviceListStrategy: volume-mounts\n    deviceListStrategy: envvar\n"}`,
+			},
+		},
+		{
+			description: "lowercase device list strategy key sets volume-mounts",
+			jsonOptions: map[string]string{
+				"config.map": `{"default": "version: v1\nflags:\n  plugin:\n    deviceListStrategy: volume-mounts\n    DeviceListStrategy: envvar\n"}`,
+			},
+			expectSysAdmin: true,
+		},
+		{
+			description: "null plugin in a later flags key drops volume-mounts",
+			jsonOptions: map[string]string{
+				"config.map": `{"default": "version: v1\nFlags:\n  plugin:\n    deviceListStrategy: volume-mounts\nflags:\n  plugin:\n"}`,
+			},
+		},
+		{
+			description: "lowercase MIG strategy key overrides mixed",
+			jsonOptions: map[string]string{
+				"config.map": `{"default": "version: v1\nflags:\n  MigStrategy: mixed\n  migStrategy: none\n"}`,
+			},
+		},
 		{
 			description:          "external config",
 			options:              map[string]string{"config.name": "external-configs"},

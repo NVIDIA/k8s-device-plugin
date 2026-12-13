@@ -155,7 +155,9 @@ Check whether the SYS_ADMIN capability should be included.
 
 {{/*
 List the flags maps of an embedded config. Keys are matched case-insensitively,
-like the plugin's config decoder does.
+like the plugin's config decoder does. When several keys match, the decoder
+applies them in sorted key order, so the last one wins. Helm ranges over map
+keys in the same order, so callers keep the last value they see.
 */}}
 {{- define "nvidia-device-plugin.embeddedConfigFlags" -}}
 {{- $result := list -}}
@@ -183,12 +185,16 @@ Check if migStrategy (from all possible configurations) is "none"
     {{- $result = false -}}
 {{- else -}}
   {{- range $name, $contents := $.Values.config.map -}}
+    {{- $migStrategy := "none" -}}
     {{- range $flags := include "nvidia-device-plugin.embeddedConfigFlags" $contents | fromYamlArray -}}
       {{- range $key, $value := $flags -}}
-        {{- if and (eq (lower $key) "migstrategy") (ne ($value | default "none" | toString) "none") -}}
-          {{- $result = false -}}
+        {{- if eq (lower $key) "migstrategy" -}}
+          {{- $migStrategy = $value | default "none" | toString -}}
         {{- end -}}
       {{- end -}}
+    {{- end -}}
+    {{- if ne $migStrategy "none" -}}
+      {{- $result = false -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
@@ -206,20 +212,27 @@ Check if volume-mounts is included in the set of device-list-strategies
     {{- $result = true -}}
 {{- else -}}
   {{- range $name, $contents := $.Values.config.map -}}
+    {{- $strategy := "" -}}
     {{- range $flags := include "nvidia-device-plugin.embeddedConfigFlags" $contents | fromYamlArray -}}
       {{- range $flagKey, $plugin := $flags -}}
-        {{- if and (eq (lower $flagKey) "plugin") (kindIs "map" $plugin) -}}
-          {{- range $key, $strategy := $plugin -}}
-            {{- if eq (lower $key) "deviceliststrategy" -}}
-              {{- if and (kindIs "string" $strategy) (contains "volume-mounts" $strategy) -}}
-                {{- $result = true -}}
-              {{- else if and (kindIs "slice" $strategy) (has "volume-mounts" $strategy) -}}
-                {{- $result = true -}}
+        {{- if eq (lower $flagKey) "plugin" -}}
+          {{- if kindIs "map" $plugin -}}
+            {{- range $key, $value := $plugin -}}
+              {{- if eq (lower $key) "deviceliststrategy" -}}
+                {{- $strategy = $value -}}
               {{- end -}}
             {{- end -}}
+          {{- else if kindIs "invalid" $plugin -}}
+            {{- /* A null plugin resets the decoded plugin flags. */ -}}
+            {{- $strategy = "" -}}
           {{- end -}}
         {{- end -}}
       {{- end -}}
+    {{- end -}}
+    {{- if and (kindIs "string" $strategy) (contains "volume-mounts" $strategy) -}}
+      {{- $result = true -}}
+    {{- else if and (kindIs "slice" $strategy) (has "volume-mounts" $strategy) -}}
+      {{- $result = true -}}
     {{- end -}}
   {{- end -}}
 {{- end -}}
