@@ -92,7 +92,10 @@ func newDevices(idOrCommaSeparated ...string) devices {
 
 	i := 0
 	for _, commaSeparated := range idOrCommaSeparated {
-		for _, id := range strings.Split(commaSeparated, ",") {
+		for id := range strings.SplitSeq(commaSeparated, ",") {
+			if _, exists := lookup[id]; exists {
+				continue
+			}
 			lookup[id] = i
 			i++
 		}

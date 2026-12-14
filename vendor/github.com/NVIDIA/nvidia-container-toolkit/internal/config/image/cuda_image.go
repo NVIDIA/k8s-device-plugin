@@ -35,8 +35,6 @@ const (
 
 	volumeMountDevicePrefixCDI  = "cdi/"
 	volumeMountDevicePrefixImex = "imex/"
-
-	volumeMountDeviceVoid = "void"
 )
 
 // CUDA represents a CUDA image that can be used for GPU computing. This wraps
@@ -156,7 +154,7 @@ func (i CUDA) devicesFromEnvvars(envVars ...string) []string {
 	for _, envVar := range envVars {
 		if devs, ok := i.env[envVar]; ok {
 			isSet = true
-			for _, d := range strings.Split(devs, ",") {
+			for d := range strings.SplitSeq(devs, ",") {
 				trimmed := strings.TrimSpace(d)
 				if len(trimmed) == 0 {
 					continue
@@ -185,7 +183,7 @@ func (i CUDA) GetDriverCapabilities() DriverCapabilities {
 	env := i.env[EnvVarNvidiaDriverCapabilities]
 
 	capabilities := make(DriverCapabilities)
-	for _, c := range strings.Split(env, ",") {
+	for c := range strings.SplitSeq(env, ",") {
 		capabilities[DriverCapability(c)] = true
 	}
 
@@ -262,8 +260,12 @@ func (i CUDA) VisibleDevices() []string {
 		return annotationDeviceRequests
 	}
 
-	// If enabled, try and get the device list from volume mounts first
-	if i.acceptDeviceListAsVolumeMounts {
+	// If enabled, try and get the device list from volume mounts first.
+	// An explicit request for the void device means that no devices
+	// should be injected, including those requested through volume mounts.
+	// This is relied upon by generated CDI specs, which set
+	// NVIDIA_VISIBLE_DEVICES=void to avoid duplicate device injection.
+	if i.acceptDeviceListAsVolumeMounts && !i.voidRequestedByEnvVar() {
 		volumeMountDeviceRequests := i.visibleDevicesFromMounts()
 		if len(volumeMountDeviceRequests) > 0 {
 			return volumeMountDeviceRequests
@@ -332,14 +334,24 @@ func (i CUDA) visibleDevicesFromEnvVar() []string {
 	return i.devicesFromEnvvars(envVars...)
 }
 
+// voidRequestedByEnvVar returns true if the 'void' device is explicitly requested
+func (i CUDA) voidRequestedByEnvVar() bool {
+	for _, envVar := range i.visibleEnvVars() {
+		for d := range strings.SplitSeq(i.env[envVar], ",") {
+			d = strings.TrimSpace(d)
+			if d == "void" || d == "none" {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // visibleDevicesFromMounts returns the set of visible devices requested as mounts.
-// If the void device is requested, no devices are returned.
 func (i CUDA) visibleDevicesFromMounts() []string {
 	var devices []string
 	for _, device := range i.requestsFromMounts() {
 		switch {
-		case device == volumeMountDeviceVoid:
-			return nil
 		case strings.HasPrefix(device, volumeMountDevicePrefixImex):
 			continue
 		case strings.HasPrefix(device, volumeMountDevicePrefixCDI):
@@ -453,7 +465,10 @@ func (i CUDA) ImexChannelRequests() []string {
 // imexChannelsFromEnvVar returns the list of IMEX channels requested for the image.
 func (i CUDA) imexChannelsFromEnvVar() []string {
 	imexChannels := i.devicesFromEnvvars(EnvVarNvidiaImexChannels)
-	if len(imexChannels) == 1 && imexChannels[0] == "all" {
+	// "all" is what a legacy image defaults to, and "none" comes back as a single
+	// empty ID. Neither names a channel, and an empty ID would reach GetSpec as no
+	// ID at all, which it reads as a request for every channel.
+	if len(imexChannels) == 1 && (imexChannels[0] == "all" || imexChannels[0] == "") {
 		return nil
 	}
 	return imexChannels
