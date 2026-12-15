@@ -49,17 +49,15 @@ func TestGetOwnerRefs(t *testing.T) {
 			podName:     "gfd-pod",
 			namespace:   "gpu-operator",
 			pod: &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "gfd-pod",
-					Namespace: "gpu-operator",
-					UID:       types.UID("pod-uid-123"),
-					OwnerReferences: []metav1.OwnerReference{
-						{
-							APIVersion: "apps/v1",
-							Kind:       "DaemonSet",
-							Name:       "nvidia-gfd",
-							UID:        types.UID("ds-uid-456"),
-						},
+				Name:      "gfd-pod",
+				Namespace: "gpu-operator",
+				UID:       types.UID("pod-uid-123"),
+				OwnerReferences: []metav1.OwnerReference{
+					{
+						APIVersion: "apps/v1",
+						Kind:       "DaemonSet",
+						Name:       "nvidia-gfd",
+						UID:        types.UID("ds-uid-456"),
 					},
 				},
 			},
@@ -71,11 +69,9 @@ func TestGetOwnerRefs(t *testing.T) {
 			podName:     "standalone-pod",
 			namespace:   "default",
 			pod: &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "standalone-pod",
-					Namespace: "default",
-					UID:       types.UID("pod-uid-789"),
-				},
+				Name:      "standalone-pod",
+				Namespace: "default",
+				UID:       types.UID("pod-uid-789"),
 			},
 			expectedOwnerRef: 0,
 			expectError:      false,
@@ -85,17 +81,15 @@ func TestGetOwnerRefs(t *testing.T) {
 			podName:     "rs-pod",
 			namespace:   "default",
 			pod: &corev1.Pod{
-				ObjectMeta: metav1.ObjectMeta{
-					Name:      "rs-pod",
-					Namespace: "default",
-					UID:       types.UID("pod-uid-abc"),
-					OwnerReferences: []metav1.OwnerReference{
-						{
-							APIVersion: "apps/v1",
-							Kind:       "ReplicaSet",
-							Name:       "my-replicaset",
-							UID:        types.UID("rs-uid-def"),
-						},
+				Name:      "rs-pod",
+				Namespace: "default",
+				UID:       types.UID("pod-uid-abc"),
+				OwnerReferences: []metav1.OwnerReference{
+					{
+						APIVersion: "apps/v1",
+						Kind:       "ReplicaSet",
+						Name:       "my-replicaset",
+						UID:        types.UID("rs-uid-def"),
 					},
 				},
 			},

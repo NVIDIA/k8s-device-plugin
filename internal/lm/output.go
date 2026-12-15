@@ -137,12 +137,10 @@ func (n *nodeFeatureObject) Output(labels Labels) error {
 	if errors.IsNotFound(err) {
 		klog.Infof("creating NodeFeature object %s", nodeFeatureName)
 		nfr = &nfdv1alpha1.NodeFeature{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:            nodeFeatureName,
-				Labels:          map[string]string{nfdv1alpha1.NodeFeatureObjNodeNameLabel: nodename},
-				OwnerReferences: n.ownerRefs,
-			},
-			Spec: nfdv1alpha1.NodeFeatureSpec{Features: *nfdv1alpha1.NewFeatures(), Labels: labels},
+			Name:            nodeFeatureName,
+			Labels:          map[string]string{nfdv1alpha1.NodeFeatureObjNodeNameLabel: nodename},
+			OwnerReferences: n.ownerRefs,
+			Spec:            nfdv1alpha1.NodeFeatureSpec{Features: *nfdv1alpha1.NewFeatures(), Labels: labels},
 		}
 		nfrCreated, err := n.nfdClientset.NfdV1alpha1().NodeFeatures(namespace).Create(context.TODO(), nfr, metav1.CreateOptions{})
 		if err != nil {

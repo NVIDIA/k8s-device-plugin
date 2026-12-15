@@ -398,8 +398,8 @@ func withHealth(d *rm.Device, health string) *rm.Device {
 // received, ignoring the update for an unknown device. The test queues all
 // updates before calling ListAndWatch, so the channel needs three slots.
 func TestListAndWatchReportsRecovery(t *testing.T) {
-	device := &rm.Device{Device: pluginapi.Device{ID: "GPU-A", Health: pluginapi.Healthy}}
-	unknown := &rm.Device{Device: pluginapi.Device{ID: "GPU-B"}}
+	device := &rm.Device{ID: "GPU-A", Health: pluginapi.Healthy}
+	unknown := &rm.Device{ID: "GPU-B"}
 	plugin := &nvidiaDevicePlugin{
 		rm:     &rm.ResourceManagerMock{DevicesFunc: func() rm.Devices { return rm.Devices{device.ID: device} }},
 		health: make(chan *rm.Device, 3),

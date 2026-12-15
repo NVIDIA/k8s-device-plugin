@@ -26,12 +26,10 @@ import (
 
 func TestDeviceDeepCopy(t *testing.T) {
 	original := &Device{
-		Device: pluginapi.Device{
-			ID:     "GPU-A::1",
-			Health: pluginapi.Healthy,
-			Topology: &pluginapi.TopologyInfo{
-				Nodes: []*pluginapi.NUMANode{{ID: 1}},
-			},
+		ID:     "GPU-A::1",
+		Health: pluginapi.Healthy,
+		Topology: &pluginapi.TopologyInfo{
+			Nodes: []*pluginapi.NUMANode{{ID: 1}},
 		},
 		Paths:             []string{"/dev/nvidia0"},
 		Index:             "0",

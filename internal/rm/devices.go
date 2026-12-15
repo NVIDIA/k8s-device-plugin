@@ -87,11 +87,11 @@ func BuildDevice(index string, d deviceInfo) (*Device, error) {
 	dev := Device{
 		TotalMemory:       totalMemory,
 		ComputeCapability: computeCapability,
-	}
-	dev.ID = uuid
-	dev.Index = index
-	dev.Paths = paths
-	dev.Health = pluginapi.Healthy
+
+		ID:     uuid,
+		Index:  index,
+		Paths:  paths,
+		Health: pluginapi.Healthy}
 	if hasNuma {
 		dev.Topology = &pluginapi.TopologyInfo{
 			Nodes: []*pluginapi.NUMANode{
