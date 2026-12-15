@@ -83,8 +83,14 @@ func (j *JSONPath) FindResults(data interface{}) ([][]reflect.Value, error) {
 		return nil, fmt.Errorf("%s is an incomplete jsonpath template", j.name)
 	}
 
+	// Evaluate on a per-call copy and thread nodes explicitly; a parsed
+	// template may be shared across goroutines.
+	eval := *j
+	return eval.findResults(data, j.parser.Root.Nodes)
+}
+
+func (j *JSONPath) findResults(data interface{}, nodes []Node) ([][]reflect.Value, error) {
 	cur := []reflect.Value{reflect.ValueOf(data)}
-	nodes := j.parser.Root.Nodes
 	fullResult := [][]reflect.Value{}
 	for i := 0; i < len(nodes); i++ {
 		node := nodes[i]
@@ -105,8 +111,7 @@ func (j *JSONPath) FindResults(data interface{}) ([][]reflect.Value, error) {
 			j.inRange++
 			if len(results) > 0 {
 				for _, value := range results {
-					j.parser.Root.Nodes = nodes[i+1:]
-					nextResults, err := j.FindResults(value.Interface())
+					nextResults, err := j.findResults(value.Interface(), nodes[i+1:])
 					if err != nil {
 						return nil, err
 					}
@@ -115,8 +120,7 @@ func (j *JSONPath) FindResults(data interface{}) ([][]reflect.Value, error) {
 			} else {
 				// If the range has no results, we still need to process the nodes within the range
 				// so the position will advance to the end node
-				j.parser.Root.Nodes = nodes[i+1:]
-				_, err := j.FindResults(nil)
+				_, err := j.findResults(nil, nodes[i+1:])
 				if err != nil {
 					return nil, err
 				}
@@ -361,7 +365,7 @@ func (j *JSONPath) findFieldInValue(value *reflect.Value, node *FieldNode) (refl
 	var inlineValue *reflect.Value
 	for ix := 0; ix < t.NumField(); ix++ {
 		f := t.Field(ix)
-		jsonTag := f.Tag.Get("json")
+		jsonTag, _ := f.Tag.Lookup("json")
 		parts := strings.Split(jsonTag, ",")
 		if len(parts) == 0 {
 			continue
@@ -369,7 +373,7 @@ func (j *JSONPath) findFieldInValue(value *reflect.Value, node *FieldNode) (refl
 		if parts[0] == node.Value {
 			return value.Field(ix), nil
 		}
-		if len(parts[0]) == 0 {
+		if len(parts[0]) == 0 && f.Anonymous {
 			val := value.Field(ix)
 			inlineValue = &val
 		}
