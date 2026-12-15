@@ -17,7 +17,6 @@
 package image
 
 import (
-	"slices"
 	"sort"
 	"strings"
 )
@@ -52,7 +51,7 @@ var (
 func NewDriverCapabilities(capabilities ...string) DriverCapabilities {
 	dc := make(DriverCapabilities)
 	for _, capability := range capabilities {
-		for c := range strings.SplitSeq(capability, ",") {
+		for _, c := range strings.Split(capability, ",") {
 			trimmed := strings.TrimSpace(c)
 			if trimmed == "" {
 				continue
@@ -79,7 +78,12 @@ func (c DriverCapabilities) Any(capabilities ...DriverCapability) bool {
 	if c.IsAll() {
 		return true
 	}
-	return slices.ContainsFunc(capabilities, c.Has)
+	for _, cap := range capabilities {
+		if c.Has(cap) {
+			return true
+		}
+	}
+	return false
 }
 
 // List returns the list of driver capabilities.

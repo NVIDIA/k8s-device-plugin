@@ -49,11 +49,9 @@ func NewIPCDiscoverer(logger logger.Interface, driverRoot string) (Discover, err
 		},
 	)
 
-	// The MPS pipe directory is a directory, so a directory locator is used.
-	// The default file locator filter rejects directories.
 	mps := newMounts(
 		logger,
-		lookup.NewDirectoryLocator(
+		lookup.NewFileLocator(
 			lookup.WithLogger(logger),
 			lookup.WithRoot(driverRoot),
 			lookup.WithCount(1),

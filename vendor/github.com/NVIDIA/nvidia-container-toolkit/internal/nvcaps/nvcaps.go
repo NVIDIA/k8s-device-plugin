@@ -136,15 +136,14 @@ func (m MigCap) isValid() bool {
 		var gpu int
 		var gi int
 		var ci int
-		// Look for a CI access file. Sscanf stops at the first mismatch, so the
-		// reconstructed name has to be the whole token.
+		// Look for a CI access file
 		n, _ := fmt.Sscanf(cap, "gpu%d/gi%d/ci%d/access", &gpu, &gi, &ci)
-		if n == 3 && m == NewComputeInstanceCap(gpu, gi, ci) {
+		if n == 3 {
 			return true
 		}
 		// Look for a GI access file
-		n, _ = fmt.Sscanf(cap, "gpu%d/gi%d/access", &gpu, &gi)
-		if n == 2 && m == NewGPUInstanceCap(gpu, gi) {
+		n, _ = fmt.Sscanf(cap, "gpu%d/gi%d/access %d", &gpu, &gi)
+		if n == 2 {
 			return true
 		}
 	}
