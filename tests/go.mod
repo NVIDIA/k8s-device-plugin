@@ -4,7 +4,7 @@ go 1.27
 
 require (
 	github.com/gruntwork-io/terratest v0.47.2
-	github.com/mittwald/go-helm-client v0.13.2
+	github.com/mittwald/go-helm-client v0.13.3
 	github.com/onsi/ginkgo/v2 v2.33.0
 	github.com/onsi/gomega v1.44.0
 	github.com/stretchr/testify v1.12.1
