@@ -18,6 +18,7 @@ import (
 )
 
 func TestMigStrategyNone(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	devices := []resource.Device{
 		rt.NewMigEnabledDevice(
 			rt.NewMigDevice(3, 0, 20000),
@@ -38,14 +39,11 @@ func TestMigStrategyNone(t *testing.T) {
 					OutputFile:      new("./gfd-test-mig-none"),
 					SleepInterval:   new(spec.Duration(time.Second)),
 					NoTimestamp:     new(false),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
-
-	setupMachineFile(t)
-	defer removeMachineFile(t)
 
 	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
 	require.NoError(t, err)
@@ -85,6 +83,7 @@ func TestMigStrategyNone(t *testing.T) {
 }
 
 func TestMigStrategySingleForNoMigDevices(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	nvmlMock := NewTestNvmlMock()
 	// create VGPU mock library with empty vgpu devices
 	vgpuMock := NewTestVGPUMock()
@@ -99,14 +98,11 @@ func TestMigStrategySingleForNoMigDevices(t *testing.T) {
 					OutputFile:      new("./gfd-test-mig-single-no-mig"),
 					SleepInterval:   new(spec.Duration(time.Second)),
 					NoTimestamp:     new(false),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
-
-	setupMachineFile(t)
-	defer removeMachineFile(t)
 
 	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
 	require.NoError(t, err)
@@ -147,6 +143,7 @@ func TestMigStrategySingleForNoMigDevices(t *testing.T) {
 }
 
 func TestMigStrategySingleForMigDeviceMigDisabled(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	// create VGPU mock library with empty vgpu devices
 	vgpuMock := NewTestVGPUMock()
 	devices := []resource.Device{
@@ -167,14 +164,11 @@ func TestMigStrategySingleForMigDeviceMigDisabled(t *testing.T) {
 					OutputFile:      new("./gfd-test-mig-single-no-mig"),
 					SleepInterval:   new(spec.Duration(time.Second)),
 					NoTimestamp:     new(false),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
-
-	setupMachineFile(t)
-	defer removeMachineFile(t)
 
 	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
 	require.NoError(t, err)
@@ -215,6 +209,7 @@ func TestMigStrategySingleForMigDeviceMigDisabled(t *testing.T) {
 }
 
 func TestMigStrategySingle(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	// create VGPU mock library with empty vgpu devices
 	vgpuMock := NewTestVGPUMock()
 	devices := []resource.Device{
@@ -235,14 +230,11 @@ func TestMigStrategySingle(t *testing.T) {
 					OutputFile:      new("./gfd-test-mig-single"),
 					SleepInterval:   new(spec.Duration(time.Second)),
 					NoTimestamp:     new(false),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
-
-	setupMachineFile(t)
-	defer removeMachineFile(t)
 
 	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
 	require.NoError(t, err)
@@ -283,6 +275,7 @@ func TestMigStrategySingle(t *testing.T) {
 }
 
 func TestMigStrategyMixed(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	// create VGPU mock library with empty vgpu devices
 	vgpuMock := NewTestVGPUMock()
 	devices := []resource.Device{
@@ -304,14 +297,11 @@ func TestMigStrategyMixed(t *testing.T) {
 					OutputFile:      new("./gfd-test-mig-mixed"),
 					SleepInterval:   new(spec.Duration(time.Second)),
 					NoTimestamp:     new(false),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
-
-	setupMachineFile(t)
-	defer removeMachineFile(t)
 
 	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
 	require.NoError(t, err)

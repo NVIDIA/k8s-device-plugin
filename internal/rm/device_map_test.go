@@ -20,7 +20,6 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	pluginapi "k8s.io/kubelet/pkg/apis/deviceplugin/v1beta1"
 
 	spec "github.com/NVIDIA/k8s-device-plugin/api/config/v1"
 )
@@ -50,9 +49,9 @@ func TestWslDeviceMapHasSingleAllDevice(t *testing.T) {
 }
 
 func TestDeviceMapInsert(t *testing.T) {
-	device0 := Device{Device: pluginapi.Device{ID: "0"}}
-	device0withIndex := Device{Device: pluginapi.Device{ID: "0"}, Index: "index"}
-	device1 := Device{Device: pluginapi.Device{ID: "1"}}
+	device0 := Device{ID: "0"}
+	device0withIndex := Device{ID: "0", Index: "index"}
+	device1 := Device{ID: "1"}
 
 	testCases := []struct {
 		description       string

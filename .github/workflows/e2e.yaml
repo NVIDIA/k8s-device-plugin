@@ -24,9 +24,7 @@ on:
         required: true
         type: string
     secrets:
-      AWS_ACCESS_KEY_ID:
-        required: true
-      AWS_SECRET_ACCESS_KEY:
+      AWS_ROLE_ARN:
         required: true
       AWS_SSH_KEY:
         required: true
@@ -35,23 +33,34 @@ on:
       SLACK_CHANNEL_ID:
         required: true
 
+permissions:
+  id-token: write
+  contents: read
+
 jobs:
   e2e-tests:
     runs-on: linux-amd64-cpu4
     steps:
     - name: Check out code
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
     - name: Install Go
-      uses: actions/setup-go@v7
+      uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
       with:
         go-version: ${{ inputs.golang_version }}
+    - name: Set up AWS access
+      uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e  # v6
+      with:
+        role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+        aws-region: us-west-1
+        role-duration-seconds: 7200
 
     - name: Set up Holodeck
-      uses: NVIDIA/holodeck@v0.4.0
+      uses: NVIDIA/holodeck@4d18f1ce124250e44b7055ce1727e44f478ff251 # v0.7.0
       with:
-        aws_access_key_id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-        aws_secret_access_key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+        aws_access_key_id: ${{ env.AWS_ACCESS_KEY_ID }}
+        aws_secret_access_key: ${{ env.AWS_SECRET_ACCESS_KEY }}
+        aws_session_token: ${{ env.AWS_SESSION_TOKEN }}
         aws_ssh_key: ${{ secrets.AWS_SSH_KEY }}
         holodeck_config: "tests/e2e/infra/aws.yaml"
 
@@ -70,7 +79,7 @@ jobs:
 
     - name: Archive test logs
       if: ${{ failure() }}
-      uses: actions/upload-artifact@v7
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
       with:
         name: e2e-test-logs
         path: ./e2e_logs/
@@ -79,7 +88,7 @@ jobs:
     - name: Send Slack alert notification
       id: slack
       if: false
-      uses: slackapi/slack-github-action@v4.0.0
+      uses: slackapi/slack-github-action@0bc3581177d9a0f8d555e07689384b376528e8fa # v4.1.0
       env:
         SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
         SUMMARY_URL: https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}
