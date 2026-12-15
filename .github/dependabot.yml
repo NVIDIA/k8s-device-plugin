@@ -24,6 +24,10 @@ updates:
         - k8s.io/*
         exclude-patterns:
         - k8s.io/klog/*
+      nfd:
+        patterns:
+        - sigs.k8s.io/node-feature-discovery
+        - sigs.k8s.io/node-feature-discovery/*
 
   - package-ecosystem: "docker"
     target-branch: main
@@ -44,6 +48,10 @@ updates:
       interval: "daily"
     labels:
     - dependencies
+    groups:
+      codeql:
+        patterns:
+        - github/codeql-action/*
 
 # The release branch(es):
   - package-ecosystem: "gomod"
@@ -74,6 +82,10 @@ updates:
         - k8s.io/*
         exclude-patterns:
         - k8s.io/klog/*
+      nfd:
+        patterns:
+        - sigs.k8s.io/node-feature-discovery
+        - sigs.k8s.io/node-feature-discovery/*
 
   - package-ecosystem: "docker"
     target-branch: release-0.20
@@ -104,6 +116,10 @@ updates:
     labels:
     - dependencies
     - maintenance
+    groups:
+      codeql:
+        patterns:
+        - github/codeql-action/*
 
   # GitHub Actions need to be gh-pages branches.
   - package-ecosystem: "github-actions"
