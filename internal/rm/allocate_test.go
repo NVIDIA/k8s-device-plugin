@@ -33,7 +33,7 @@ func makeReplicatedDevices(t *testing.T, gpuToReplicas map[string]int) Devices {
 		for i := range n {
 			annotated := string(NewAnnotatedID(gpu, i))
 			ds[annotated] = &Device{
-				Device:   pluginapi.Device{ID: annotated},
+				ID:       annotated,
 				Index:    gpu,
 				Replicas: n,
 			}
@@ -50,11 +50,9 @@ func newTestDevices(gpuIDs []string, replicas int) Devices {
 		for r := range replicas {
 			annotatedID := string(NewAnnotatedID(id, r))
 			devices[annotatedID] = &Device{
-				Device: pluginapi.Device{
-					ID:     annotatedID,
-					Health: pluginapi.Healthy,
-				},
-				Index: id,
+				ID:     annotatedID,
+				Health: pluginapi.Healthy,
+				Index:  id,
 			}
 		}
 	}
@@ -495,12 +493,10 @@ func newFullGPUDevices(uuids []string) Devices {
 	devices := make(Devices)
 	for i, uuid := range uuids {
 		devices[uuid] = &Device{
-			Device: pluginapi.Device{
-				ID:     uuid,
-				Health: pluginapi.Healthy,
-			},
-			Index: fmt.Sprintf("%d", i),
-			Paths: []string{fmt.Sprintf("/dev/nvidia%d", i)},
+			ID:     uuid,
+			Health: pluginapi.Healthy,
+			Index:  fmt.Sprintf("%d", i),
+			Paths:  []string{fmt.Sprintf("/dev/nvidia%d", i)},
 		}
 	}
 	return devices
@@ -539,12 +535,10 @@ func TestFullGPUNodeIgnoresAllocationPolicy(t *testing.T) {
 		migUUIDs := []string{"MIG-aaa"}
 		for _, uuid := range migUUIDs {
 			migDevices[uuid] = &Device{
-				Device: pluginapi.Device{
-					ID:     uuid,
-					Health: pluginapi.Healthy,
-				},
-				Index: "0:0", // MIG index contains ":"
-				Paths: []string{"/dev/nvidia0"},
+				ID:     uuid,
+				Health: pluginapi.Healthy,
+				Index:  "0:0", // MIG index contains ":"
+				Paths:  []string{"/dev/nvidia0"},
 			}
 		}
 		require.False(t, migDevices.AlignedAllocationSupported(), "MIG devices should not support aligned allocation")

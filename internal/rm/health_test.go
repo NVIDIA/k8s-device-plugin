@@ -329,8 +329,8 @@ func (f *fakeParentHandle) GetUUID() (string, nvml.Return) {
 func TestGetMigDeviceParts(t *testing.T) {
 	newMigDevice := func(uuid string) *Device {
 		return &Device{
-			Device: pluginapi.Device{ID: uuid},
-			Index:  "0:0",
+			ID:    uuid,
+			Index: "0:0",
 		}
 	}
 
@@ -373,8 +373,8 @@ func TestGetMigDeviceParts(t *testing.T) {
 		{
 			description: "full device is rejected",
 			device: &Device{
-				Device: pluginapi.Device{ID: "GPU-5c89852c-d268-c3f3-1b07-005d5ae1dc3f"},
-				Index:  "0",
+				ID:    "GPU-5c89852c-d268-c3f3-1b07-005d5ae1dc3f",
+				Index: "0",
 			},
 			nvmlRet:     nvml.SUCCESS,
 			expectError: true,
@@ -417,9 +417,9 @@ func TestGroupByParent(t *testing.T) {
 	parentA := "GPU-A"
 	parentB := "GPU-B"
 
-	deviceA0 := &Device{Device: pluginapi.Device{ID: "GPU-A::0"}}
-	deviceA1 := &Device{Device: pluginapi.Device{ID: "GPU-A::1"}}
-	deviceB0 := &Device{Device: pluginapi.Device{ID: "GPU-B::0"}}
+	deviceA0 := &Device{ID: "GPU-A::0"}
+	deviceA1 := &Device{ID: "GPU-A::1"}
+	deviceB0 := &Device{ID: "GPU-B::0"}
 
 	grouped := groupByParent([]placedDevice{
 		{parentUUID: parentA, device: deviceA0},
@@ -508,8 +508,8 @@ func TestSendGpuRecoveryActionHealth(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.description, func(t *testing.T) {
-			mig1 := &Device{Device: pluginapi.Device{ID: "MIG-GPU-A/1/0"}}
-			mig2 := &Device{Device: pluginapi.Device{ID: "MIG-GPU-A/2/0"}}
+			mig1 := &Device{ID: "MIG-GPU-A/1/0"}
+			mig2 := &Device{ID: "MIG-GPU-A/2/0"}
 			health := make(chan *Device, 2)
 
 			var logs strings.Builder
@@ -544,7 +544,7 @@ func TestSendGpuRecoveryActionHealthReturnsOnStop(t *testing.T) {
 	stop := make(chan any)
 	close(stop)
 	gpu := &fakeFieldValuesDevice{value: recoveryActionValue(nvml.GPU_RECOVERY_ACTION_NONE)}
-	devices := []*Device{{Device: pluginapi.Device{ID: "GPU-A"}}}
+	devices := []*Device{{ID: "GPU-A"}}
 	require.False(t, sendGpuRecoveryActionHealth(stop, gpu, "GPU-A", devices, make(chan *Device)))
 }
 
@@ -597,7 +597,7 @@ func checkHealthReports(t *testing.T, gpu *fakeFieldValuesDevice, disabled strin
 	t.Helper()
 	t.Setenv(envDisableHealthChecks, disabled)
 	t.Setenv(envEnableHealthChecks, "")
-	device := &Device{Device: pluginapi.Device{ID: healthTestGPU}}
+	device := &Device{ID: healthTestGPU}
 	stop := make(chan any)
 	set := &fakeHealthEventSet{stop: stop, results: events}
 	manager := &nvmlResourceManager{nvml: &fakeNvmlLib{handle: gpu, set: set}}
