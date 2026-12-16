@@ -104,7 +104,7 @@ func TestRunOneshot(t *testing.T) {
 		},
 	}
 
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{
@@ -169,7 +169,7 @@ func TestRunInfiniteSleep(t *testing.T) {
 
 	go func() {
 		defer close(done)
-		labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+		labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 		require.NoError(t, err)
 
 		d := gfd{
@@ -228,7 +228,7 @@ func TestRunWithNoTimestamp(t *testing.T) {
 		},
 	}
 
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{
@@ -294,7 +294,7 @@ func TestRunSleep(t *testing.T) {
 	var runRestart bool
 	var runError error
 	go func() {
-		labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+		labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 		require.NoError(t, err)
 
 		d := gfd{
@@ -455,7 +455,7 @@ func TestFailOnNVMLInitError(t *testing.T) {
 
 			nvmlMock := rt.NewManagerMockWithDevices(rt.NewFullGPU()).WithErrorOnInit(tc.errorOnInit)
 
-			labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+			labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 			require.NoError(t, err)
 
 			d := gfd{
