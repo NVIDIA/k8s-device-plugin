@@ -187,6 +187,10 @@ gfd:
   # to avoid unnecessary IP allocation for daemon pods.
   # @schema nullable
   enableHostNetwork: false
+  # nodeFeatureOwnerRefs is a comma-separated string of the owners of created NodeFeature objects.
+  # Accepted values are "node", "daemonset", "ds", "pod".
+  # @schema type:[string, null]; pattern:^(\s*[^,\s]+\s*(,\s*[^,\s]+\s*)*)?$
+  nodeFeatureOwnerRefs: "daemonset,pod"
 
 # Helm dependency
 # @schema hidden

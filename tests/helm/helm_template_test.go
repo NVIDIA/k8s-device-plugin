@@ -319,6 +319,72 @@ func TestDevicePluginDaemonsetNvidiaDriverCapabilities(t *testing.T) {
 	}
 }
 
+func TestGFDDaemonsetNodeFeatureOwnerRefs(t *testing.T) {
+	helmChartPath, err := filepath.Abs("../../deployments/helm/nvidia-device-plugin")
+	require.NoError(t, err)
+
+	testCases := []struct {
+		description           string
+		ownerRefsJSON         string
+		expectedOwnerRefsEnv  []v1.EnvVar
+		expectSchemaRejection bool
+	}{
+		{
+			description:          "default",
+			expectedOwnerRefsEnv: []v1.EnvVar{{Name: "GFD_NODE_FEATURE_OWNER_REFS", Value: "daemonset,pod"}},
+		},
+		{
+			description:          "list of owners",
+			ownerRefsJSON:        `"node,ds"`,
+			expectedOwnerRefsEnv: []v1.EnvVar{{Name: "GFD_NODE_FEATURE_OWNER_REFS", Value: "node,ds"}},
+		},
+		{
+			description:   "null omits the variable",
+			ownerRefsJSON: "null",
+		},
+		{
+			description:   "empty string omits the variable",
+			ownerRefsJSON: `""`,
+		},
+		{
+			description:           "trailing comma is rejected",
+			ownerRefsJSON:         `"node,"`,
+			expectSchemaRejection: true,
+		},
+		{
+			description:           "empty entry is rejected",
+			ownerRefsJSON:         `"node,,pod"`,
+			expectSchemaRejection: true,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.description, func(t *testing.T) {
+			options := &helm.Options{
+				SetValues:      map[string]string{"gfd.enabled": "true"},
+				KubectlOptions: k8s.NewKubectlOptions("", "", "k8s-device-plugin-test"),
+				Logger:         logger.Discard,
+			}
+			if tc.ownerRefsJSON != "" {
+				options.SetJsonValues = map[string]string{"gfd.nodeFeatureOwnerRefs": tc.ownerRefsJSON}
+			}
+
+			output, err := helm.RenderTemplateE(t, options, helmChartPath, "nvidia-device-plugin", []string{"templates/daemonset-gfd.yml"})
+			if tc.expectSchemaRejection {
+				requireSchemaRejection(t, err, "gfd.nodeFeatureOwnerRefs")
+				return
+			}
+			require.NoError(t, err)
+
+			var daemonset appsv1.DaemonSet
+			helm.UnmarshalK8SYaml(t, output, &daemonset)
+			require.Len(t, daemonset.Spec.Template.Spec.Containers, 1)
+
+			require.Equal(t, tc.expectedOwnerRefsEnv, envVarsNamed(daemonset.Spec.Template.Spec.Containers[0].Env, "GFD_NODE_FEATURE_OWNER_REFS"))
+		})
+	}
+}
+
 func TestDaemonsetNvidiaVisibleDevices(t *testing.T) {
 	helmChartPath, err := filepath.Abs("../../deployments/helm/nvidia-device-plugin")
 	require.NoError(t, err)

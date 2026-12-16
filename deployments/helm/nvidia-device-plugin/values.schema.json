@@ -211,6 +211,13 @@
             "null"
           ]
         },
+        "nodeFeatureOwnerRefs": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(\\s*[^,\\s]+\\s*(,\\s*[^,\\s]+\\s*)*)?$"
+        },
         "resources": {
           "type": [
             "object",
