@@ -193,6 +193,10 @@ spec:
           - name: DEVICE_DISCOVERY_STRATEGY
             value: {{ .Values.deviceDiscoveryStrategy }}
         {{- end }}
+        {{- if .Values.gfd.nodeFeatureOwnerRefs }}
+          - name: GFD_NODE_FEATURE_OWNER_REFS
+            value: {{ .Values.gfd.nodeFeatureOwnerRefs | quote }}
+        {{- end }}
         securityContext:
           {{- include "gpu-feature-discovery.securityContext" . | nindent 10 }}
         volumeMounts:
