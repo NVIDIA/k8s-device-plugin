@@ -41,10 +41,25 @@ func (d *mpsDevice) assertReplicas() error {
 
 // maxClients returns the maximum number of clients supported by an MPS server.
 func (d *mpsDevice) maxClients() int {
+	if d.isAtLeastAmpere() {
+		return 60
+	}
 	if d.isAtLeastVolta() {
 		return 48
 	}
 	return 16
+}
+
+// isAtLeastAmpere checks whether the specified device is an Ampere device or newer.
+// An unparseable compute capability is treated as pre-Ampere rather than an
+// error so that devices that do not report one (e.g. WSL) keep the
+// conservative client limit.
+func (d *mpsDevice) isAtLeastAmpere() bool {
+	major, ok := d.computeCapabilityMajor()
+	if !ok {
+		return false
+	}
+	return major >= 8
 }
 
 // isAtLeastVolta checks whether the specified device is a volta device or newer.
@@ -52,17 +67,26 @@ func (d *mpsDevice) maxClients() int {
 // error so that devices that do not report one (e.g. WSL) keep the
 // conservative client limit.
 func (d *mpsDevice) isAtLeastVolta() bool {
-	majorStr, minorStr, ok := strings.Cut(strings.TrimPrefix(d.ComputeCapability, "v"), ".")
+	major, ok := d.computeCapabilityMajor()
 	if !ok {
 		return false
 	}
+	return major >= 7
+}
+
+// computeCapabilityMajor parses the major version from the device compute
+// capability string. ok is false if the value is missing or malformed.
+func (d *mpsDevice) computeCapabilityMajor() (major int, ok bool) {
+	majorStr, minorStr, cutOK := strings.Cut(strings.TrimPrefix(d.ComputeCapability, "v"), ".")
+	if !cutOK {
+		return 0, false
+	}
 	major, err := strconv.Atoi(majorStr)
 	if err != nil {
-		return false
+		return 0, false
 	}
 	if _, err := strconv.Atoi(minorStr); err != nil {
-		return false
+		return 0, false
 	}
-
-	return major >= 7
+	return major, true
 }
