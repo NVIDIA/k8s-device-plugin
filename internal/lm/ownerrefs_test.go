@@ -27,7 +27,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/client-go/kubernetes/fake"
 
-	spec "github.com/NVIDIA/k8s-device-plugin/api/config/v1"
 	"github.com/NVIDIA/k8s-device-plugin/internal/flags"
 )
 
@@ -97,10 +96,17 @@ func TestResolveOwnerReferences(t *testing.T) {
 			expected:    []metav1.OwnerReference{},
 		},
 		{
-			description: "missing pod returns an error",
+			description: "missing pod is skipped without the node source",
 			podName:     "test-pod",
 			objects:     []runtime.Object{node},
 			sources:     []string{"daemonset", "pod"},
+			expected:    []metav1.OwnerReference{},
+		},
+		{
+			description: "missing pod returns an error with the node source",
+			podName:     "test-pod",
+			objects:     []runtime.Object{node},
+			sources:     []string{"node", "pod"},
 			expectError: true,
 		},
 		{
@@ -118,18 +124,18 @@ func TestResolveOwnerReferences(t *testing.T) {
 			expectError: true,
 		},
 		{
-			description: "invalid source returns an error",
+			description: "invalid source is skipped without the node source",
 			sources:     []string{"test-invalid"},
-			expectError: true,
+			expected:    []metav1.OwnerReference{},
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.description, func(t *testing.T) {
 			client := fake.NewClientset(tc.objects...)
-			nodeConfig := flags.NodeConfig{Name: "test-node", Namespace: "test-namespace", PodName: tc.podName}
+			nodeConfig := flags.NodeConfig{Name: "test-node", Namespace: "test-namespace", PodName: tc.podName, OwnerRefs: *cli.NewStringSlice(tc.sources...)}
 
-			ownerRefs, err := resolveOwnerReferences(context.Background(), client, nodeConfig, tc.sources)
+			ownerRefs, err := ResolveOwnerReferences(context.Background(), client, nodeConfig)
 			if tc.expectError {
 				require.Error(t, err)
 				return
@@ -140,26 +146,8 @@ func TestResolveOwnerReferences(t *testing.T) {
 	}
 }
 
-func TestNewOutputerFailsWhenNodeOwnerCannotBeResolved(t *testing.T) {
-	config := &spec.Config{Flags: spec.Flags{CommandLineFlags: spec.CommandLineFlags{UseNodeFeatureAPI: new(true)}}}
-	nodeConfig := flags.NodeConfig{Name: "test-node", Namespace: "test-namespace", OwnerRefs: *cli.NewStringSlice("node")}
-
-	_, err := NewOutputer(config, nodeConfig, flags.ClientSets{Core: fake.NewClientset()})
-	require.Error(t, err)
-}
-
-func TestNewOutputerContinuesWhenPodOwnerCannotBeResolved(t *testing.T) {
-	config := &spec.Config{Flags: spec.Flags{CommandLineFlags: spec.CommandLineFlags{UseNodeFeatureAPI: new(true)}}}
-	nodeConfig := flags.NodeConfig{Name: "test-node", Namespace: "test-namespace", PodName: "test-pod", OwnerRefs: *cli.NewStringSlice("daemonset", "pod")}
-
-	_, err := NewOutputer(config, nodeConfig, flags.ClientSets{Core: fake.NewClientset()})
-	require.NoError(t, err)
-}
-
-func TestNewOutputerFailsOnInvalidOwnerRefs(t *testing.T) {
-	config := &spec.Config{Flags: spec.Flags{CommandLineFlags: spec.CommandLineFlags{UseNodeFeatureAPI: new(true)}}}
-	nodeConfig := flags.NodeConfig{Name: "test-node", Namespace: "test-namespace", OwnerRefs: *cli.NewStringSlice("daemonset", "test-invalid")}
-
-	_, err := NewOutputer(config, nodeConfig, flags.ClientSets{Core: fake.NewClientset()})
-	require.Error(t, err)
+func TestValidateOwnerRefSources(t *testing.T) {
+	require.NoError(t, ValidateOwnerRefSources([]string{"node", "daemonset", "ds", "pod"}))
+	require.NoError(t, ValidateOwnerRefSources(nil))
+	require.Error(t, ValidateOwnerRefSources([]string{"daemonset", "test-invalid"}))
 }

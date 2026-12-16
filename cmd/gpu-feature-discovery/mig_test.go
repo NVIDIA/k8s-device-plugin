@@ -45,7 +45,7 @@ func TestMigStrategyNone(t *testing.T) {
 		},
 	}
 
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{
@@ -104,7 +104,7 @@ func TestMigStrategySingleForNoMigDevices(t *testing.T) {
 		},
 	}
 
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{
@@ -170,7 +170,7 @@ func TestMigStrategySingleForMigDeviceMigDisabled(t *testing.T) {
 		},
 	}
 
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{
@@ -236,7 +236,7 @@ func TestMigStrategySingle(t *testing.T) {
 		},
 	}
 
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{
@@ -303,7 +303,7 @@ func TestMigStrategyMixed(t *testing.T) {
 		},
 	}
 
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{

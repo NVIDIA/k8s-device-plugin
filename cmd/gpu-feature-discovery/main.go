@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/urfave/cli/v2"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/klog/v2"
 
 	"github.com/NVIDIA/go-nvlib/pkg/nvlib/device"
@@ -129,6 +130,17 @@ func main() {
 	}
 }
 
+func validateNodeConfigFlags(nodeConfig flags.NodeConfig) error {
+	if nodeConfig.Name == "" {
+		return fmt.Errorf("required flag node-name not set")
+	}
+	if nodeConfig.Namespace == "" {
+		return fmt.Errorf("required flag namespace not set")
+	}
+
+	return lm.ValidateOwnerRefSources(nodeConfig.OwnerRefs.Value())
+}
+
 func validateFlags(config *spec.Config) error {
 	switch *config.Flags.DeviceDiscoveryStrategy {
 	case "auto":
@@ -150,6 +162,12 @@ func (cfg *Config) loadConfig(c *cli.Context) (*spec.Config, error) {
 	err = validateFlags(config)
 	if err != nil {
 		return nil, fmt.Errorf("unable to validate flags: %v", err)
+	}
+	if config.Flags.UseNodeFeatureAPI != nil && *config.Flags.UseNodeFeatureAPI {
+		err = validateNodeConfigFlags(cfg.nodeConfig)
+		if err != nil {
+			return nil, fmt.Errorf("unable to validate nodeConfig flags: %v", err)
+		}
 	}
 
 	return config, nil
@@ -194,18 +212,26 @@ func start(c *cli.Context, cfg *Config) error {
 		vgpul := vgpu.NewVGPULib(vgpu.NewNvidiaPCILib())
 
 		var clientSets flags.ClientSets
+		var ownerRefs []metav1.OwnerReference
 		if config.Flags.UseNodeFeatureAPI != nil && *config.Flags.UseNodeFeatureAPI {
 			cs, err := cfg.kubeClientConfig.NewClientSets()
 			if err != nil {
 				return fmt.Errorf("failed to create clientsets: %w", err)
 			}
 			clientSets = cs
+
+			ownerRefs, err = lm.ResolveOwnerReferences(c.Context, clientSets.Core, cfg.nodeConfig)
+			if err != nil {
+				return fmt.Errorf("failed to resolve owner references: %w", err)
+			}
 		}
 
 		labelOutputer, err := lm.NewOutputer(
 			config,
-			cfg.nodeConfig,
 			clientSets,
+			cfg.nodeConfig.Name,
+			cfg.nodeConfig.Namespace,
+			ownerRefs,
 		)
 		if err != nil {
 			return fmt.Errorf("failed to create label outputer: %w", err)
