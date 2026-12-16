@@ -22,8 +22,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
+	corev1 "k8s.io/api/core/v1"
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -56,8 +58,20 @@ func NewOutputer(config *spec.Config, nodeConfig flags.NodeConfig, clientSets fl
 		return nil, fmt.Errorf("required flag namespace not set")
 	}
 
-	ownerRefs, err := getOwnerReferences(context.TODO(), clientSets.Core, nodeConfig.Namespace, nodeConfig.PodName)
+	ownerRefSources := nodeConfig.OwnerRefs.Value()
+	for _, source := range ownerRefSources {
+		switch source {
+		case ownerRefNode, ownerRefDaemonSet, ownerRefDS, ownerRefPod:
+		default:
+			return nil, fmt.Errorf("invalid node-feature-owner-refs value %q: must be %q, %q (or %q) or %q", source, ownerRefNode, ownerRefDaemonSet, ownerRefDS, ownerRefPod)
+		}
+	}
+	ownerRefs, err := resolveOwnerReferences(context.TODO(), clientSets.Core, nodeConfig, ownerRefSources)
 	if err != nil {
+		// Without the node owner the NodeFeature would be orphaned when the node is deleted.
+		if slices.Contains(ownerRefSources, ownerRefNode) {
+			return nil, err
+		}
 		// Log the error but continue without owner references.
 		klog.Warningf("Failed to resolve owner references: %v", err)
 	}
@@ -169,48 +183,89 @@ func (n *nodeFeatureObject) Output(labels Labels) error {
 	return nil
 }
 
-// getOwnerReferences returns owner references for the DaemonSet and Pod that owns this process.
-// This ensures NodeFeature CRs are garbage collected when the DaemonSet is deleted.
-func getOwnerReferences(ctx context.Context, client kubernetes.Interface, namespace, podName string) ([]metav1.OwnerReference, error) {
+const (
+	ownerRefNode      = "node"
+	ownerRefDaemonSet = "daemonset"
+	ownerRefDS        = "ds"
+	ownerRefPod       = "pod"
+)
+
+// resolveOwnerReferences returns the owner references for the NodeFeature
+// object, in the order of sources.
+func resolveOwnerReferences(ctx context.Context, client kubernetes.Interface, nodeConfig flags.NodeConfig, sources []string) ([]metav1.OwnerReference, error) {
+	ownerRefs := make([]metav1.OwnerReference, 0, len(sources))
+	for _, source := range sources {
+		ownerRef, err := resolveOwnerReference(ctx, client, nodeConfig, source)
+		if err != nil {
+			return nil, err
+		}
+		if ownerRef != nil {
+			ownerRefs = append(ownerRefs, *ownerRef)
+		}
+	}
+	return ownerRefs, nil
+}
+
+func resolveOwnerReference(ctx context.Context, client kubernetes.Interface, nodeConfig flags.NodeConfig, source string) (*metav1.OwnerReference, error) {
+	switch source {
+	case ownerRefNode:
+		return resolveNodeOwnerReference(ctx, client, nodeConfig.Name)
+	case ownerRefDaemonSet, ownerRefDS:
+		return resolveDaemonSetOwnerReference(ctx, client, nodeConfig.Namespace, nodeConfig.PodName)
+	case ownerRefPod:
+		return resolvePodOwnerReference(ctx, client, nodeConfig.Namespace, nodeConfig.PodName)
+	default:
+		return nil, fmt.Errorf("invalid node-feature-owner-refs value %q: must be %q, %q (or %q) or %q", source, ownerRefNode, ownerRefDaemonSet, ownerRefDS, ownerRefPod)
+	}
+}
+
+func resolveNodeOwnerReference(ctx context.Context, client kubernetes.Interface, nodeName string) (*metav1.OwnerReference, error) {
+	node, err := client.CoreV1().Nodes().Get(ctx, nodeName, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("cannot resolve Node owner reference %q: %w", nodeName, err)
+	}
+	return &metav1.OwnerReference{APIVersion: "v1", Kind: "Node", Name: node.Name, UID: node.UID}, nil
+}
+
+// resolveDaemonSetOwnerReference returns the DaemonSet that owns this pod, or
+// nil if the pod name is not set or the pod is not owned by a DaemonSet.
+func resolveDaemonSetOwnerReference(ctx context.Context, client kubernetes.Interface, namespace, podName string) (*metav1.OwnerReference, error) {
+	pod, err := getSelfPod(ctx, client, namespace, podName)
+	if pod == nil || err != nil {
+		return nil, err
+	}
+	for _, ref := range pod.OwnerReferences {
+		if ref.Kind == "DaemonSet" {
+			return &metav1.OwnerReference{
+				APIVersion: ref.APIVersion,
+				Kind:       ref.Kind,
+				Name:       ref.Name,
+				UID:        ref.UID,
+				Controller: new(true),
+			}, nil
+		}
+	}
+	klog.Info("Pod is not owned by a DaemonSet, skipping DaemonSet owner reference")
+	return nil, nil
+}
+
+// resolvePodOwnerReference returns this pod, or nil if the pod name is not set.
+func resolvePodOwnerReference(ctx context.Context, client kubernetes.Interface, namespace, podName string) (*metav1.OwnerReference, error) {
+	pod, err := getSelfPod(ctx, client, namespace, podName)
+	if pod == nil || err != nil {
+		return nil, err
+	}
+	return &metav1.OwnerReference{APIVersion: "v1", Kind: "Pod", Name: pod.Name, UID: pod.UID}, nil
+}
+
+func getSelfPod(ctx context.Context, client kubernetes.Interface, namespace, podName string) (*corev1.Pod, error) {
 	if podName == "" {
 		klog.Info("Pod name not provided, skipping owner reference resolution")
 		return nil, nil
 	}
-
 	pod, err := client.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("failed to get pod %s/%s: %w", namespace, podName, err)
 	}
-
-	var dsOwnerRef *metav1.OwnerReference
-	for i := range pod.OwnerReferences {
-		if pod.OwnerReferences[i].Kind == "DaemonSet" {
-			dsOwnerRef = &pod.OwnerReferences[i]
-			break
-		}
-	}
-
-	if dsOwnerRef == nil {
-		klog.Info("Pod is not owned by a DaemonSet, skipping owner reference resolution")
-		return nil, nil
-	}
-
-	controller := true
-	ownerRefs := []metav1.OwnerReference{
-		{
-			APIVersion: dsOwnerRef.APIVersion,
-			Kind:       dsOwnerRef.Kind,
-			Name:       dsOwnerRef.Name,
-			UID:        dsOwnerRef.UID,
-			Controller: &controller,
-		},
-		{
-			APIVersion: "v1",
-			Kind:       "Pod",
-			Name:       pod.Name,
-			UID:        pod.UID,
-		},
-	}
-
-	return ownerRefs, nil
+	return pod, nil
 }
