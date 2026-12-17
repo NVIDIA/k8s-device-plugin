@@ -930,6 +930,8 @@ func TestDevicePluginNamespaceValidation(t *testing.T) {
 		releaseNamespace  string
 		namespaceOverride string
 		expectedNamespace string
+		options           map[string]string
+		nfdNamespace      string
 	}{
 		{
 			description:       "default release without override",
@@ -965,6 +967,36 @@ func TestDevicePluginNamespaceValidation(t *testing.T) {
 			namespaceOverride: "device-plugin",
 			expectedNamespace: "device-plugin",
 		},
+		{
+			description:       "GFD enables NFD in the release namespace",
+			releaseNamespace:  "default",
+			namespaceOverride: "gpu-system",
+			expectedNamespace: "gpu-system",
+			options:           map[string]string{"gfd.enabled": "true"},
+			nfdNamespace:      "default",
+		},
+		{
+			description:       "NFD overrides the default release namespace",
+			releaseNamespace:  "default",
+			namespaceOverride: "gpu-system",
+			expectedNamespace: "gpu-system",
+			options:           map[string]string{"gfd.enabled": "true", "nfd.namespaceOverride": "nfd-system"},
+			nfdNamespace:      "nfd-system",
+		},
+		{
+			description:       "NFD disabled despite GFD",
+			releaseNamespace:  "default",
+			namespaceOverride: "gpu-system",
+			expectedNamespace: "gpu-system",
+			options:           map[string]string{"gfd.enabled": "true", "nfd.enabled": "false"},
+		},
+		{
+			description:       "NFD enabled without GFD overrides to default",
+			releaseNamespace:  "gpu-system",
+			expectedNamespace: "gpu-system",
+			options:           map[string]string{"nfd.enabled": "true", "nfd.namespaceOverride": "default"},
+			nfdNamespace:      "default",
+		},
 	}
 
 	for _, tc := range testCases {
@@ -978,9 +1010,10 @@ func TestDevicePluginNamespaceValidation(t *testing.T) {
 					KubectlOptions: k8s.NewKubectlOptions("", "", tc.releaseNamespace),
 					Logger:         logger.Discard,
 				}
+				maps.Copy(options.SetValues, tc.options)
 
 				output, err := helm.RenderTemplateE(t, options, helmChartPath, "nvidia-device-plugin", []string{"templates/daemonset-device-plugin.yml"})
-				if tc.expectedNamespace == "default" && !allowDefaultNamespace {
+				if (tc.expectedNamespace == "default" || tc.nfdNamespace == "default") && !allowDefaultNamespace {
 					require.ErrorContains(t, err, "Running in the 'default' namespace is not recommended.")
 					require.ErrorContains(t, err, "Set 'allowDefaultNamespace=true' to bypass this error.")
 					return
@@ -990,6 +1023,13 @@ func TestDevicePluginNamespaceValidation(t *testing.T) {
 				var daemonSet appsv1.DaemonSet
 				helm.UnmarshalK8SYaml(t, output, &daemonSet)
 				require.Equal(t, tc.expectedNamespace, daemonSet.Namespace)
+
+				if tc.nfdNamespace != "" {
+					output := helm.RenderTemplate(t, options, helmChartPath, "nvidia-device-plugin", []string{"charts/nfd/templates/worker.yaml"})
+					var worker appsv1.DaemonSet
+					helm.UnmarshalK8SYaml(t, output, &worker)
+					require.Equal(t, tc.nfdNamespace, worker.Namespace)
+				}
 			})
 		}
 	}
