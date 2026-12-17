@@ -5,7 +5,7 @@ go 1.27
 require (
 	github.com/NVIDIA/go-gpuallocator v0.6.0
 	github.com/NVIDIA/go-nvlib v0.14.0
-	github.com/NVIDIA/go-nvml v0.13.5-0
+	github.com/NVIDIA/go-nvml v0.13.5-1
 	github.com/NVIDIA/nvidia-container-toolkit v1.20.3
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/google/renameio v1.0.1

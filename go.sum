@@ -6,8 +6,8 @@ github.com/NVIDIA/go-gpuallocator v0.6.0 h1:2PA2swx59gJYREPkZNTGtyCP6Pnz3WEgnYsX
 github.com/NVIDIA/go-gpuallocator v0.6.0/go.mod h1:c+Yspg+/QxWOmoSQeuI48Z/7nS+mMPtxyj1NYUTwewY=
 github.com/NVIDIA/go-nvlib v0.14.0 h1:gV+nOtdpHpc7G0mXt0amrZNXsTN7t26jWjB7OAamKgk=
 github.com/NVIDIA/go-nvlib v0.14.0/go.mod h1:JjRVwC+DQbMR4uFPrzWLGd4cYVh/8PraQcDsdrDXXMU=
-github.com/NVIDIA/go-nvml v0.13.5-0 h1:2AJgjNJ2TrvKON05NlqPRLvwcP/nW+VuCVdMt2zJP9A=
-github.com/NVIDIA/go-nvml v0.13.5-0/go.mod h1:fEymWBlTqky9Flgv5Aj3EFVdRqzxZjKl/TngyRcZAoI=
+github.com/NVIDIA/go-nvml v0.13.5-1 h1:Bo6WardsdQ6VXg65nci+6vrGMZGUjsSmJ2HJSYIfqg8=
+github.com/NVIDIA/go-nvml v0.13.5-1/go.mod h1:fEymWBlTqky9Flgv5Aj3EFVdRqzxZjKl/TngyRcZAoI=
 github.com/NVIDIA/nvidia-container-toolkit v1.20.3 h1:Rq74EGvnIyh0qyNvT36dVYal+ez4jShJGo8YTF/d3Cc=
 github.com/NVIDIA/nvidia-container-toolkit v1.20.3/go.mod h1:uEZ5CxUR6iSSKd18BQmsdiruDaZ0Zm63Kv4pOmlP8eQ=
 github.com/cpuguy83/go-md2man/v2 v2.0.7 h1:zbFlGlXEAKlwXpmvle3d8Oe3YnkKIK4xSRTd3sHPnBo=
