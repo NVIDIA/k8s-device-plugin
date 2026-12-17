@@ -223,6 +223,9 @@ nfd:
           - vendor
 
 mps:
+  # disableMPS, when true, skips the MPS control daemon and MPS mounts so that
+  # MPS cannot be used. Leaving it false does not enable MPS by itself.
+  disableMPS: false
   # root specifies the location where files and folders for managing MPS will
   # be created. This includes a daemon-specific /dev/shm and pipe and log
   # directories.

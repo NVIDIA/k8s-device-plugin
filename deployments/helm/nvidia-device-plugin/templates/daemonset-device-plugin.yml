@@ -151,8 +151,10 @@ spec:
         name: nvidia-device-plugin-ctr
         command: ["nvidia-device-plugin"]
         env:
+        {{- if not .Values.mps.disableMPS }}
           - name: MPS_ROOT
             value: {{ .Values.mps.root }}
+        {{- end }}
         {{- if typeIs "string" .Values.migStrategy }}
           - name: MIG_STRATEGY
             value: {{ .Values.migStrategy }}
@@ -231,11 +233,13 @@ spec:
             mountPath: /driver-root
             readOnly: true
         {{- end }}
+        {{- if not .Values.mps.disableMPS }}
           # The MPS /dev/shm is needed to allow for MPS daemon health-checking.
           - name: mps-shm
             mountPath: /dev/shm
           - name: mps-root
             mountPath: /mps
+        {{- end }}
           - name: cdi-root
             mountPath: /var/run/cdi
         {{- if $options.hasConfigMap }}
@@ -253,6 +257,7 @@ spec:
           hostPath:
             path: /var/lib/kubelet/device-plugins
             type: Directory
+        {{- if not .Values.mps.disableMPS }}
         - name: mps-root
           hostPath:
             path: {{ .Values.mps.root }}
@@ -260,6 +265,7 @@ spec:
         - name: mps-shm
           hostPath:
             path: {{ .Values.mps.root }}/shm
+        {{- end }}
         {{- if typeIs "string" .Values.nvidiaDriverRoot }}
         - name: driver-root
           hostPath:
