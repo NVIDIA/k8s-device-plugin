@@ -11,8 +11,12 @@
 {{- end }}
 
 {{- $usesDefaultNamespace := eq (include "nvidia-device-plugin.namespace" .) "default" }}
-{{- with .Subcharts.nfd }}
-{{- $usesDefaultNamespace = or $usesDefaultNamespace (eq (include "node-feature-discovery.namespace" .) "default") }}
+{{- /* Helm resolves enabled dependencies before rendering, including on versions without .Subcharts. */}}
+{{- range .Chart.Dependencies }}
+{{- if eq .Name "nfd" }}
+{{- $nfd := dict "Values" $.Values.nfd "Release" $.Release }}
+{{- $usesDefaultNamespace = or $usesDefaultNamespace (eq (include "node-feature-discovery.namespace" $nfd) "default") }}
+{{- end }}
 {{- end }}
 {{- if and $usesDefaultNamespace (not .Values.allowDefaultNamespace) }}
 {{- $error := "" }}
