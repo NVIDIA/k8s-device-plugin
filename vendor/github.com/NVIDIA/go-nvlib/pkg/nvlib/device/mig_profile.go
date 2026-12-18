@@ -19,6 +19,7 @@ package device
 import (
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -73,7 +74,8 @@ func (d *devicelib) NewMigProfile(giProfileID, ciProfileID, ciEngProfileID int, 
 		nvml.GPU_INSTANCE_PROFILE_2_SLICE_NO_ME,
 		nvml.GPU_INSTANCE_PROFILE_2_SLICE_ALL_ME:
 		giSlices = 2
-	case nvml.GPU_INSTANCE_PROFILE_3_SLICE:
+	case nvml.GPU_INSTANCE_PROFILE_3_SLICE,
+		nvml.GPU_INSTANCE_PROFILE_3_SLICE_GFX:
 		giSlices = 3
 	case nvml.GPU_INSTANCE_PROFILE_4_SLICE,
 		nvml.GPU_INSTANCE_PROFILE_4_SLICE_GFX:
@@ -120,6 +122,7 @@ func (d *devicelib) NewMigProfile(giProfileID, ciProfileID, ciEngProfileID int, 
 		attrs = append(attrs, AttributeMediaExtensionsAll)
 	case nvml.GPU_INSTANCE_PROFILE_1_SLICE_GFX,
 		nvml.GPU_INSTANCE_PROFILE_2_SLICE_GFX,
+		nvml.GPU_INSTANCE_PROFILE_3_SLICE_GFX,
 		nvml.GPU_INSTANCE_PROFILE_4_SLICE_GFX:
 		attrs = append(attrs, AttributeGraphics)
 	}
@@ -238,10 +241,12 @@ func matchAttributes(attrs1, attrs2 []string) bool {
 	if len(attrs1) != len(attrs2) {
 		return false
 	}
-	sort.Strings(attrs1)
-	sort.Strings(attrs2)
-	for i, a := range attrs2 {
-		if a != attrs1[i] {
+	left := slices.Clone(attrs1)
+	right := slices.Clone(attrs2)
+	sort.Strings(left)
+	sort.Strings(right)
+	for i, a := range right {
+		if a != left[i] {
 			return false
 		}
 	}

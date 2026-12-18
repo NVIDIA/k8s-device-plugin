@@ -25,6 +25,7 @@ type NodeConfig struct {
 	Name      string
 	Namespace string
 	PodName   string
+	OwnerRefs cli.StringSlice
 }
 
 func (n *NodeConfig) Flags() []cli.Flag {
@@ -47,6 +48,13 @@ func (n *NodeConfig) Flags() []cli.Flag {
 			Usage:       "The name of the pod for setting owner references on created resources.",
 			Destination: &n.PodName,
 			EnvVars:     []string{"POD_NAME"},
+		},
+		&cli.StringSliceFlag{
+			Name:        "node-feature-owner-refs",
+			Usage:       "The owners of created NodeFeature objects, in order: any of 'node', 'daemonset' (or 'ds') and 'pod'. Kubernetes keeps an object while any owner exists, so use 'node' alone to keep the labels until the node is deleted.",
+			Value:       cli.NewStringSlice("daemonset", "pod"),
+			Destination: &n.OwnerRefs,
+			EnvVars:     []string{"GFD_NODE_FEATURE_OWNER_REFS"},
 		},
 	}
 	return flags

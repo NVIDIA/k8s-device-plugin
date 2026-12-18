@@ -288,3 +288,22 @@ We convert this to JSON so that it can be included and converted to an object us
 {{- $_ := set $options "addMigMonitorDevices" ( ne ( (include "nvidia-device-plugin.allPossibleMigStrategiesAreNone" . ) | trim ) "true" )  -}}
 {{- mustToJson $options -}}
 {{- end -}}
+
+{{/*
+Check if any embedded config in config.map enables MPS sharing. This mirrors
+the device plugin's logic: MPS is active when any resource has replicas > 1.
+*/}}
+{{- define "nvidia-device-plugin.configMapRequestsMPS" -}}
+{{- $result := false -}}
+{{- range $name, $contents := $.Values.config.map -}}
+  {{- $config := $contents | fromYaml -}}
+  {{- if and $config.sharing $config.sharing.mps -}}
+    {{- range $config.sharing.mps.resources -}}
+      {{- if gt (int .replicas) 1 -}}
+        {{- $result = true -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $result -}}
+{{- end }}

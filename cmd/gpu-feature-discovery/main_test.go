@@ -27,10 +27,6 @@ import (
 	"github.com/NVIDIA/k8s-device-plugin/internal/watch"
 )
 
-const (
-	testMachineTypeFile = "/tmp/machine-type"
-)
-
 type testConfig struct {
 	root string
 }
@@ -89,6 +85,7 @@ func NewTestVGPUMock() vgpu.Interface {
 }
 
 func TestRunOneshot(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	nvmlMock := NewTestNvmlMock()
 	vgpuMock := NewTestVGPUMock()
 	conf := &spec.Config{
@@ -101,16 +98,13 @@ func TestRunOneshot(t *testing.T) {
 					OutputFile:      new("./gfd-test-oneshot"),
 					SleepInterval:   new(spec.Duration(time.Second)),
 					NoTimestamp:     new(false),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
 
-	setupMachineFile(t)
-	defer removeMachineFile(t)
-
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{
@@ -144,6 +138,7 @@ func TestRunOneshot(t *testing.T) {
 }
 
 func TestRunInfiniteSleep(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	sigs := watch.Signals(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 
 	nvmlMock := NewTestNvmlMock()
@@ -158,14 +153,11 @@ func TestRunInfiniteSleep(t *testing.T) {
 					OutputFile:      new("./gfd-test-infinite-sleep"),
 					SleepInterval:   new(spec.Duration(math.MaxInt64)),
 					NoTimestamp:     new(false),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
-
-	setupMachineFile(t)
-	defer removeMachineFile(t)
 
 	defer func() {
 		os.Remove(*conf.Flags.GFD.OutputFile)
@@ -177,7 +169,7 @@ func TestRunInfiniteSleep(t *testing.T) {
 
 	go func() {
 		defer close(done)
-		labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+		labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 		require.NoError(t, err)
 
 		d := gfd{
@@ -217,6 +209,7 @@ func TestRunInfiniteSleep(t *testing.T) {
 }
 
 func TestRunWithNoTimestamp(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	nvmlMock := NewTestNvmlMock()
 	vgpuMock := NewTestVGPUMock()
 	conf := &spec.Config{
@@ -229,16 +222,13 @@ func TestRunWithNoTimestamp(t *testing.T) {
 					OutputFile:      new("./gfd-test-with-no-timestamp"),
 					SleepInterval:   new(spec.Duration(time.Second)),
 					NoTimestamp:     new(true),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
 
-	setupMachineFile(t)
-	defer removeMachineFile(t)
-
-	labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+	labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 	require.NoError(t, err)
 
 	d := gfd{
@@ -273,6 +263,7 @@ func TestRunWithNoTimestamp(t *testing.T) {
 }
 
 func TestRunSleep(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	log.Println("Starting OS watcher.")
 	sigs := watch.Signals(syscall.SIGHUP, syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT)
 
@@ -289,14 +280,11 @@ func TestRunSleep(t *testing.T) {
 					OutputFile:      new("./gfd-test-loop"),
 					SleepInterval:   new(spec.Duration(time.Second)),
 					NoTimestamp:     new(false),
-					MachineTypeFile: new(testMachineTypeFile),
+					MachineTypeFile: new(machineTypeFile),
 				},
 			},
 		},
 	}
-
-	setupMachineFile(t)
-	defer removeMachineFile(t)
 
 	defer func() {
 		err := os.Remove(*conf.Flags.GFD.OutputFile)
@@ -306,7 +294,7 @@ func TestRunSleep(t *testing.T) {
 	var runRestart bool
 	var runError error
 	go func() {
-		labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+		labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 		require.NoError(t, err)
 
 		d := gfd{
@@ -372,11 +360,9 @@ func TestRunSleep(t *testing.T) {
 }
 
 func TestFailOnNVMLInitError(t *testing.T) {
+	machineTypeFile := setupMachineFile(t)
 	const outputFile = "./gfd-test-fail-on-nvml-init"
 	vgpuMock := NewTestVGPUMock()
-
-	setupMachineFile(t)
-	defer removeMachineFile(t)
 
 	defer func() {
 		// Remove the output file created by any "success" cases below
@@ -461,7 +447,7 @@ func TestFailOnNVMLInitError(t *testing.T) {
 							OutputFile:      new(outputFile),
 							SleepInterval:   new(spec.Duration(500 * time.Millisecond)),
 							NoTimestamp:     new(false),
-							MachineTypeFile: new(testMachineTypeFile),
+							MachineTypeFile: new(machineTypeFile),
 						},
 					},
 				},
@@ -469,7 +455,7 @@ func TestFailOnNVMLInitError(t *testing.T) {
 
 			nvmlMock := rt.NewManagerMockWithDevices(rt.NewFullGPU()).WithErrorOnInit(tc.errorOnInit)
 
-			labelOutputer, err := lm.NewOutputer(conf, flags.NodeConfig{}, flags.ClientSets{})
+			labelOutputer, err := lm.NewOutputer(conf, flags.ClientSets{}, "", "", nil)
 			require.NoError(t, err)
 
 			d := gfd{
@@ -559,13 +545,9 @@ func waitForFile(fileName string, iter int, sleepInterval time.Duration) (*os.Fi
 	return os.Open(fileName)
 }
 
-func setupMachineFile(t *testing.T) {
-	machineType := []byte("product-name\n")
-	err := os.WriteFile(testMachineTypeFile, machineType, 0644)
+func setupMachineFile(t *testing.T) string {
+	machineTypeFile := filepath.Join(t.TempDir(), "machine-type")
+	err := os.WriteFile(machineTypeFile, []byte("product-name\n"), 0600)
 	require.NoError(t, err, "Write machine type mock file")
-}
-
-func removeMachineFile(t *testing.T) {
-	err := os.Remove(testMachineTypeFile)
-	require.NoError(t, err, "Removing machine type mock file")
+	return machineTypeFile
 }

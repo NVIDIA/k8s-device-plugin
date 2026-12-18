@@ -27,7 +27,6 @@ import (
 	apiequality "k8s.io/apimachinery/pkg/api/equality"
 	"k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/kubernetes"
 	"k8s.io/klog/v2"
 	nfdclientset "sigs.k8s.io/node-feature-discovery/api/generated/clientset/versioned"
 	nfdv1alpha1 "sigs.k8s.io/node-feature-discovery/api/nfd/v1alpha1"
@@ -44,26 +43,14 @@ type Outputer interface {
 }
 
 // TODO: Replace this with functional options.
-func NewOutputer(config *spec.Config, nodeConfig flags.NodeConfig, clientSets flags.ClientSets) (Outputer, error) {
+func NewOutputer(config *spec.Config, clientSets flags.ClientSets, nodeName, namespace string, ownerRefs []metav1.OwnerReference) (Outputer, error) {
 	if config.Flags.UseNodeFeatureAPI == nil || !*config.Flags.UseNodeFeatureAPI {
 		return ToFile(*config.Flags.GFD.OutputFile), nil
 	}
 
-	if nodeConfig.Name == "" {
-		return nil, fmt.Errorf("required flag node-name not set")
-	}
-	if nodeConfig.Namespace == "" {
-		return nil, fmt.Errorf("required flag namespace not set")
-	}
-
-	ownerRefs, err := getOwnerReferences(context.TODO(), clientSets.Core, nodeConfig.Namespace, nodeConfig.PodName)
-	if err != nil {
-		// Log the error but continue without owner references.
-		klog.Warningf("Failed to resolve owner references: %v", err)
-	}
-
 	o := nodeFeatureObject{
-		nodeConfig:   nodeConfig,
+		nodeName:     nodeName,
+		namespace:    namespace,
 		nfdClientset: clientSets.NFD,
 		ownerRefs:    ownerRefs,
 	}
@@ -115,18 +102,19 @@ func (output *toWriter) Output(labels Labels) error {
 const nodeFeatureVendorPrefix = "nvidia-features-for"
 
 type nodeFeatureObject struct {
-	nodeConfig   flags.NodeConfig
+	nodeName     string
+	namespace    string
 	nfdClientset nfdclientset.Interface
 	ownerRefs    []metav1.OwnerReference
 }
 
 // Output creates/updates the node-specific NodeFeature custom resource.
 func (n *nodeFeatureObject) Output(labels Labels) error {
-	nodename := n.nodeConfig.Name
+	nodename := n.nodeName
 	if nodename == "" {
 		return fmt.Errorf("required flag %q not set", "node-name")
 	}
-	namespace := n.nodeConfig.Namespace
+	namespace := n.namespace
 	nodeFeatureName := strings.Join([]string{nodeFeatureVendorPrefix, nodename}, "-")
 
 	nfr, err := n.nfdClientset.NfdV1alpha1().NodeFeatures(namespace).Get(context.TODO(), nodeFeatureName, metav1.GetOptions{})
@@ -137,12 +125,10 @@ func (n *nodeFeatureObject) Output(labels Labels) error {
 	if errors.IsNotFound(err) {
 		klog.Infof("creating NodeFeature object %s", nodeFeatureName)
 		nfr = &nfdv1alpha1.NodeFeature{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:            nodeFeatureName,
-				Labels:          map[string]string{nfdv1alpha1.NodeFeatureObjNodeNameLabel: nodename},
-				OwnerReferences: n.ownerRefs,
-			},
-			Spec: nfdv1alpha1.NodeFeatureSpec{Features: *nfdv1alpha1.NewFeatures(), Labels: labels},
+			Name:            nodeFeatureName,
+			Labels:          map[string]string{nfdv1alpha1.NodeFeatureObjNodeNameLabel: nodename},
+			OwnerReferences: n.ownerRefs,
+			Spec:            nfdv1alpha1.NodeFeatureSpec{Features: *nfdv1alpha1.NewFeatures(), Labels: labels},
 		}
 		nfrCreated, err := n.nfdClientset.NfdV1alpha1().NodeFeatures(namespace).Create(context.TODO(), nfr, metav1.CreateOptions{})
 		if err != nil {
@@ -169,50 +155,4 @@ func (n *nodeFeatureObject) Output(labels Labels) error {
 	}
 	klog.Infof("NodeFeature object updated: %v", nfrUpdated)
 	return nil
-}
-
-// getOwnerReferences returns owner references for the DaemonSet and Pod that owns this process.
-// This ensures NodeFeature CRs are garbage collected when the DaemonSet is deleted.
-func getOwnerReferences(ctx context.Context, client kubernetes.Interface, namespace, podName string) ([]metav1.OwnerReference, error) {
-	if podName == "" {
-		klog.Info("Pod name not provided, skipping owner reference resolution")
-		return nil, nil
-	}
-
-	pod, err := client.CoreV1().Pods(namespace).Get(ctx, podName, metav1.GetOptions{})
-	if err != nil {
-		return nil, fmt.Errorf("failed to get pod %s/%s: %w", namespace, podName, err)
-	}
-
-	var dsOwnerRef *metav1.OwnerReference
-	for i := range pod.OwnerReferences {
-		if pod.OwnerReferences[i].Kind == "DaemonSet" {
-			dsOwnerRef = &pod.OwnerReferences[i]
-			break
-		}
-	}
-
-	if dsOwnerRef == nil {
-		klog.Info("Pod is not owned by a DaemonSet, skipping owner reference resolution")
-		return nil, nil
-	}
-
-	controller := true
-	ownerRefs := []metav1.OwnerReference{
-		{
-			APIVersion: dsOwnerRef.APIVersion,
-			Kind:       dsOwnerRef.Kind,
-			Name:       dsOwnerRef.Name,
-			UID:        dsOwnerRef.UID,
-			Controller: &controller,
-		},
-		{
-			APIVersion: "v1",
-			Kind:       "Pod",
-			Name:       pod.Name,
-			UID:        pod.UID,
-		},
-	}
-
-	return ownerRefs, nil
 }

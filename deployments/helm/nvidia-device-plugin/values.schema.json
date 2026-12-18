@@ -140,6 +140,12 @@
             "null"
           ]
         },
+        "nvidiaVisibleDevices": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "resources": {
           "type": [
             "object",
@@ -204,6 +210,13 @@
             "boolean",
             "null"
           ]
+        },
+        "nodeFeatureOwnerRefs": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "pattern": "^(\\s*[^,\\s]+\\s*(,\\s*[^,\\s]+\\s*)*)?$"
         },
         "resources": {
           "type": [
@@ -279,6 +292,9 @@
     "mps": {
       "type": "object",
       "properties": {
+        "disableMPS": {
+          "type": "boolean"
+        },
         "enableHostNetwork": {
           "type": [
             "boolean",
@@ -288,6 +304,12 @@
         "enableHostPID": {
           "type": [
             "boolean",
+            "null"
+          ]
+        },
+        "nvidiaVisibleDevices": {
+          "type": [
+            "string",
             "null"
           ]
         },

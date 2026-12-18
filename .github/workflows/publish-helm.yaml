@@ -24,16 +24,19 @@ jobs:
   update-helm-charts:
     name: Update gh-pages branch helm charts and index
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      packages: write
     env:
       HELM_REPO_PATH: releases/helm-${{ github.event.release.tag_name }}/
     steps:
     - name: Install Helm
-      uses: azure/setup-helm@v5.0.1
+      uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       with:
         version: 3.14.4
 
     - name: Check out repo
-      uses: actions/checkout@v7
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       with:
         fetch-depth: 0
 
@@ -43,22 +46,26 @@ jobs:
       run: |
         git config user.name "Github Actions"
         git config user.email "no-reply@github.com"
-        ./hack/update-helm-index.sh --helm-repo-path $HELM_REPO_PATH --version ${{ github.event.release.tag_name }}
+        echo "${GH_TOKEN}" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+        # OCI repository names must be lowercase: ghcr.io/nvidia/k8s-device-plugin/charts
+        ./hack/update-helm-index.sh --helm-repo-path $HELM_REPO_PATH --version ${{ github.event.release.tag_name }} --oci-repo "oci://ghcr.io/${GITHUB_REPOSITORY,,}/charts"
 
     - name: Push updated Helm charts and index to gh-pages branch
       run: |
         git -C $HELM_REPO_PATH push https://${GITHUB_ACTOR}:${{ secrets.GITHUB_TOKEN }}@github.com/${{ github.repository }} gh-pages
 
   publish-helm-repo:
+    needs: update-helm-charts
     uses: ./.github/workflows/deploy-to-pages.yaml
     secrets: inherit
 
   check-helm-repo:
     name: Checks for updated Helm repo
+    needs: publish-helm-repo
     runs-on: ubuntu-latest
     steps:
     - name: Install Helm
-      uses: azure/setup-helm@v5.0.1
+      uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
       with:
         version: 3.14.4
 

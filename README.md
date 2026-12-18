@@ -21,6 +21,8 @@
     - [With CUDA Time-Slicing](#with-cuda-time-slicing)
     - [With CUDA MPS](#with-cuda-mps)
   - [IMEX Support](#imex-support)
+- [Health Checks](#health-checks)
+  - [Known Limitations](#known-limitations)
 - [Catalog of Labels](#catalog-of-labels)
 - [Deployment via `helm`](#deployment-via-helm)
   - [Configuring the device plugin's `helm` chart](#configuring-the-device-plugins-helm-chart)
@@ -31,6 +33,7 @@
     - [Setting other helm chart values](#setting-other-helm-chart-values)
     - [Deploying with gpu-feature-discovery for automatic node labels](#deploying-with-gpu-feature-discovery-for-automatic-node-labels)
     - [Deploying gpu-feature-discovery in standalone mode](#deploying-gpu-feature-discovery-in-standalone-mode)
+    - [Setting NVIDIA_VISIBLE_DEVICES on the device plugin and MPS containers](#setting-nvidia_visible_devices-on-the-device-plugin-and-mps-containers)
   - [Deploying via `helm install` with a direct URL to the `helm` package](#deploying-via-helm-install-with-a-direct-url-to-the-helm-package)
 - [Building and Running Locally](#building-and-running-locally)
 - Advanced Topics
@@ -72,7 +75,7 @@ Please note that:
 
 The list of prerequisites for running the NVIDIA device plugin is described below:
 
-- NVIDIA drivers ~= 384.81
+- NVIDIA drivers >= 570.86.15
 - nvidia-docker >= 2.0 || nvidia-container-toolkit >= 1.7.0 (>= 1.11.0 to use integrated GPUs on Tegra-based systems)
 - nvidia-container-runtime configured as the default low-level runtime
 - Kubernetes version >= 1.10
@@ -324,6 +327,10 @@ options outside of this section are shared.
   Details for the
   rationale behind this strategy can be found
   [here](https://docs.google.com/document/d/1uXVF-NWZQXgP1MLb87_kMkQvidpnkNWicdpO2l9g-fw/edit#heading=h.b3ti65rojfy5).
+  **NOTE**: This strategy does not work in pods that use a user namespace (`hostUsers: false`):
+  the kubelet adds the pod's ID mappings to every mount, and `/dev/null`, the source of
+  these mounts, cannot be ID-mapped. For this use case, we recommend using the
+  `cdi-cri` strategy. Refer to GitHub issue [2193](https://github.com/NVIDIA/k8s-device-plugin/issues/2193) for more information.
   - `cdi-annotations`: CDI annotations are used to select the devices that are to be injected.
   Note that this does not require the NVIDIA Container Runtime, but does required a CDI-enabled container engine.
   - `cdi-cri`: the `CDIDevices` CRI field is used to select the CDI devices that are to be injected.
@@ -617,6 +624,43 @@ the `imex.channelIDs` and `imex.required` configuration options.
 For the containerized NVIDIA GPU Device Plugin running to be able to successfully
 discover available IMEX channels, the corresponding device nodes must be available
 to the container.
+
+## Health Checks
+
+The NVIDIA device plugin monitors each GPU for critical XID errors and for
+changes to the [GPU recovery action](https://docs.nvidia.com/deploy/a100-gpu-mem-error-mgmt/latest/error-recovery-and-response-flags.html) reported by the driver. When the plugin reads
+a recovery action other than `NONE` or `RECOVER_IMEX_DOMAIN`, it marks the GPU,
+and every MIG device on it, as unhealthy, and the kubelet stops allocating it.
+When the recovery action returns to `NONE`, the plugin marks the GPU as healthy
+again.
+
+The plugin reads the recovery action of a GPU at startup, after each critical
+XID that is not ignored, and for a short period after such an XID, to catch a
+recovery action that the driver publishes late. While a GPU is marked unhealthy,
+the plugin also reads the recovery action each time the driver reports a change.
+
+Two environment variables control which XIDs the plugin reacts to:
+
+- `DP_DISABLE_HEALTHCHECKS`: a comma-separated list of XIDs to ignore. Setting
+  it to `all` disables health checks entirely. It is unset by default, so no
+  XIDs are ignored.
+- `DP_ENABLE_HEALTHCHECKS`: a comma-separated list of XIDs to react to even if
+  `DP_DISABLE_HEALTHCHECKS` ignores them. For example, setting
+  `DP_DISABLE_HEALTHCHECKS=all` and `DP_ENABLE_HEALTHCHECKS=79` makes the
+  plugin react only to XID 79.
+
+### Known Limitations
+
+- Health checks are not supported on GPUs of the Maxwell architecture or older. The
+  plugin still advertises these GPUs to the kubelet, but does not monitor their
+  health.
+- Ignoring an XID does not guarantee that it cannot mark a GPU unhealthy, and
+  setting `DP_DISABLE_HEALTHCHECKS` is discouraged. The driver reports a single
+  recovery action for the whole GPU and does not record which XID caused it. If
+  an ignored XID leaves a recovery action in place, the plugin sees that action
+  the next time it reads the GPU: at startup, after an XID that is not ignored,
+  or during the short period that follows such an XID. The GPU is then marked
+  unhealthy even though the recovery action came from an ignored XID.
 
 ## Catalog of Labels
 
@@ -1026,6 +1070,15 @@ helm upgrade -i nvdp nvdp/nvidia-device-plugin \
 and the `--version` flag to `helm upgrade -i` if this is a pre-release
 version (e.g. `<version>-rc.1`). Full releases will be listed without this.
 
+#### Setting NVIDIA_VISIBLE_DEVICES on the device plugin and MPS containers
+
+`devicePlugin.nvidiaVisibleDevices` sets the `NVIDIA_VISIBLE_DEVICES`
+environment variable on the device plugin container.
+`mps.nvidiaVisibleDevices` sets it on the MPS control daemon container.
+Both default to `all`, and a `null` or empty value also renders `all`.
+To clear an override during `helm upgrade --reuse-values`, set the value to
+`all`. Helm keeps the previous value when you set it to `null`.
+
 ### Deploying via `helm install` with a direct URL to the `helm` package
 
 If you prefer not to install from the `nvidia-device-plugin` `helm` repo, you can
@@ -1135,7 +1188,6 @@ See the [changelog](CHANGELOG.md)
 [Checkout the Contributing document!](CONTRIBUTING.md)
 
 - You can report a bug by [filing a new issue](https://github.com/NVIDIA/k8s-device-plugin/issues/new)
-- You can contribute by opening a [pull request](https://help.github.com/articles/using-pull-requests/)
 - Contributions must adhere to the [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ### Versioning
@@ -1173,3 +1225,6 @@ GPUs re-registering themselves automatically.
 Upgrading the device plugin itself is a more complex task. It is recommended to
 drain GPU tasks as we cannot guarantee that GPU tasks will survive a rolling
 upgrade. However we make best efforts to preserve GPU tasks during an upgrade.
+
+## Support and Getting Help
+Please start [a discussion on the GitHub project](https://github.com/NVIDIA/k8s-device-plugin/discussions) for any questions. You can also join our [community Slack](https://inviter.co/dsx-ai-factory). Your feedback is appreciated.

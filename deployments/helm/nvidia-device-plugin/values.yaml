@@ -157,6 +157,11 @@ devicePlugin:
   # to avoid unnecessary IP allocation for daemon pods.
   # @schema nullable
   enableHostNetwork: false
+  # nvidiaVisibleDevices sets NVIDIA_VISIBLE_DEVICES on the device plugin
+  # container. A null or empty value falls back to "all", so set "all" to
+  # clear an override on upgrades that use --reuse-values.
+  # @schema type:[string, null]
+  nvidiaVisibleDevices: "all"
 
 gfd:
   # @schema nullable
@@ -182,6 +187,10 @@ gfd:
   # to avoid unnecessary IP allocation for daemon pods.
   # @schema nullable
   enableHostNetwork: false
+  # nodeFeatureOwnerRefs is a comma-separated string of the owners of created NodeFeature objects.
+  # Accepted values are "node", "daemonset", "ds", "pod".
+  # @schema type:[string, null]; pattern:^(\s*[^,\s]+\s*(,\s*[^,\s]+\s*)*)?$
+  nodeFeatureOwnerRefs: "daemonset,pod"
 
 # Helm dependency
 # @schema hidden
@@ -214,6 +223,9 @@ nfd:
           - vendor
 
 mps:
+  # disableMPS, when true, skips the MPS control daemon and MPS mounts so that
+  # MPS cannot be used. Leaving it false does not enable MPS by itself.
+  disableMPS: false
   # root specifies the location where files and folders for managing MPS will
   # be created. This includes a daemon-specific /dev/shm and pipe and log
   # directories.
@@ -233,6 +245,11 @@ mps:
   # to avoid unnecessary IP allocation for daemon pods.
   # @schema nullable
   enableHostNetwork: false
+  # nvidiaVisibleDevices sets NVIDIA_VISIBLE_DEVICES on the MPS control daemon
+  # container. A null or empty value falls back to "all", so set "all" to
+  # clear an override on upgrades that use --reuse-values.
+  # @schema type:[string, null]
+  nvidiaVisibleDevices: "all"
 
 # configManager configures the config-manager init and sidecar containers that
 # are added to each component when a ConfigMap is used. These containers do
