@@ -154,7 +154,7 @@ func (i CUDA) devicesFromEnvvars(envVars ...string) []string {
 	for _, envVar := range envVars {
 		if devs, ok := i.env[envVar]; ok {
 			isSet = true
-			for _, d := range strings.Split(devs, ",") {
+			for d := range strings.SplitSeq(devs, ",") {
 				trimmed := strings.TrimSpace(d)
 				if len(trimmed) == 0 {
 					continue
@@ -183,7 +183,7 @@ func (i CUDA) GetDriverCapabilities() DriverCapabilities {
 	env := i.env[EnvVarNvidiaDriverCapabilities]
 
 	capabilities := make(DriverCapabilities)
-	for _, c := range strings.Split(env, ",") {
+	for c := range strings.SplitSeq(env, ",") {
 		capabilities[DriverCapability(c)] = true
 	}
 
@@ -465,7 +465,10 @@ func (i CUDA) ImexChannelRequests() []string {
 // imexChannelsFromEnvVar returns the list of IMEX channels requested for the image.
 func (i CUDA) imexChannelsFromEnvVar() []string {
 	imexChannels := i.devicesFromEnvvars(EnvVarNvidiaImexChannels)
-	if len(imexChannels) == 1 && imexChannels[0] == "all" {
+	// "all" is what a legacy image defaults to, and "none" comes back as a single
+	// empty ID. Neither names a channel, and an empty ID would reach GetSpec as no
+	// ID at all, which it reads as a request for every channel.
+	if len(imexChannels) == 1 && (imexChannels[0] == "all" || imexChannels[0] == "") {
 		return nil
 	}
 	return imexChannels
