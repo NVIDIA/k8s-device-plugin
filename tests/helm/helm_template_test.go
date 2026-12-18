@@ -921,6 +921,120 @@ func requireSchemaRejection(t *testing.T, err error, valuePath string) {
 		"schema error does not name %q: %v", valuePath, err)
 }
 
+func TestDevicePluginNamespaceValidation(t *testing.T) {
+	helmChartPath, err := filepath.Abs("../../deployments/helm/nvidia-device-plugin")
+	require.NoError(t, err)
+
+	testCases := []struct {
+		description       string
+		releaseNamespace  string
+		namespaceOverride string
+		expectedNamespace string
+		options           map[string]string
+		nfdNamespace      string
+	}{
+		{
+			description:       "default release without override",
+			releaseNamespace:  "default",
+			expectedNamespace: "default",
+		},
+		{
+			description:       "non-default release without override",
+			releaseNamespace:  "gpu-system",
+			expectedNamespace: "gpu-system",
+		},
+		{
+			description:       "override default release with non-default namespace",
+			releaseNamespace:  "default",
+			namespaceOverride: "gpu-system",
+			expectedNamespace: "gpu-system",
+		},
+		{
+			description:       "override non-default release with default namespace",
+			releaseNamespace:  "gpu-system",
+			namespaceOverride: "default",
+			expectedNamespace: "default",
+		},
+		{
+			description:       "override default release with default namespace",
+			releaseNamespace:  "default",
+			namespaceOverride: "default",
+			expectedNamespace: "default",
+		},
+		{
+			description:       "override non-default release with another namespace",
+			releaseNamespace:  "gpu-system",
+			namespaceOverride: "device-plugin",
+			expectedNamespace: "device-plugin",
+		},
+		{
+			description:       "GFD enables NFD in the release namespace",
+			releaseNamespace:  "default",
+			namespaceOverride: "gpu-system",
+			expectedNamespace: "gpu-system",
+			options:           map[string]string{"gfd.enabled": "true"},
+			nfdNamespace:      "default",
+		},
+		{
+			description:       "NFD overrides the default release namespace",
+			releaseNamespace:  "default",
+			namespaceOverride: "gpu-system",
+			expectedNamespace: "gpu-system",
+			options:           map[string]string{"gfd.enabled": "true", "nfd.namespaceOverride": "nfd-system"},
+			nfdNamespace:      "nfd-system",
+		},
+		{
+			description:       "NFD disabled despite GFD",
+			releaseNamespace:  "default",
+			namespaceOverride: "gpu-system",
+			expectedNamespace: "gpu-system",
+			options:           map[string]string{"gfd.enabled": "true", "nfd.enabled": "false"},
+		},
+		{
+			description:       "NFD enabled without GFD overrides to default",
+			releaseNamespace:  "gpu-system",
+			expectedNamespace: "gpu-system",
+			options:           map[string]string{"nfd.enabled": "true", "nfd.namespaceOverride": "default"},
+			nfdNamespace:      "default",
+		},
+	}
+
+	for _, tc := range testCases {
+		for _, allowDefaultNamespace := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s/allowDefaultNamespace=%t", tc.description, allowDefaultNamespace), func(t *testing.T) {
+				options := &helm.Options{
+					SetValues: map[string]string{
+						"namespaceOverride":     tc.namespaceOverride,
+						"allowDefaultNamespace": fmt.Sprint(allowDefaultNamespace),
+					},
+					KubectlOptions: k8s.NewKubectlOptions("", "", tc.releaseNamespace),
+					Logger:         logger.Discard,
+				}
+				maps.Copy(options.SetValues, tc.options)
+
+				output, err := helm.RenderTemplateE(t, options, helmChartPath, "nvidia-device-plugin", []string{"templates/daemonset-device-plugin.yml"})
+				if (tc.expectedNamespace == "default" || tc.nfdNamespace == "default") && !allowDefaultNamespace {
+					require.ErrorContains(t, err, "Running in the 'default' namespace is not recommended.")
+					require.ErrorContains(t, err, "Set 'allowDefaultNamespace=true' to bypass this error.")
+					return
+				}
+				require.NoError(t, err)
+
+				var daemonSet appsv1.DaemonSet
+				helm.UnmarshalK8SYaml(t, output, &daemonSet)
+				require.Equal(t, tc.expectedNamespace, daemonSet.Namespace)
+
+				if tc.nfdNamespace != "" {
+					output := helm.RenderTemplate(t, options, helmChartPath, "nvidia-device-plugin", []string{"charts/nfd/templates/worker.yaml"})
+					var worker appsv1.DaemonSet
+					helm.UnmarshalK8SYaml(t, output, &worker)
+					require.Equal(t, tc.nfdNamespace, worker.Namespace)
+				}
+			})
+		}
+	}
+}
+
 func ptr[T any](x T) *T {
 	return &x
 }
