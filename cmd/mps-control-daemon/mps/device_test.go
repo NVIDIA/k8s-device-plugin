@@ -24,43 +24,48 @@ import (
 
 func TestDevice(t *testing.T) {
 	testCases := []struct {
-		description            string
-		input                  mpsDevice
-		expectedIsAtLeastVolta bool
-		expectedMaxClients     int
-		expectedAssertReplicas error
+		description             string
+		input                   mpsDevice
+		expectedIsAtLeastVolta  bool
+		expectedIsAtLeastAmpere bool
+		expectedMaxClients      int
+		expectedAssertReplicas  error
 	}{
 		{
 			description: "leading v ignored",
 			input: mpsDevice{
 				ComputeCapability: "v7.5",
 			},
-			expectedIsAtLeastVolta: true,
-			expectedMaxClients:     48,
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      48,
 		},
 		{
 			description: "no-leading v supported",
 			input: mpsDevice{
 				ComputeCapability: "7.5",
 			},
-			expectedIsAtLeastVolta: true,
-			expectedMaxClients:     48,
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      48,
 		},
 		{
 			description: "pre-volta clients",
 			input: mpsDevice{
 				ComputeCapability: "6.1",
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
 		},
 		{
 			description: "volta clients",
 			input: mpsDevice{
 				ComputeCapability: "7.0",
 			},
-			expectedIsAtLeastVolta: true,
-			expectedMaxClients:     48,
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      48,
 		},
 		{
 			description: "volta clients max",
@@ -68,32 +73,76 @@ func TestDevice(t *testing.T) {
 				ComputeCapability: "7.2",
 				Replicas:          48,
 			},
-			expectedIsAtLeastVolta: true,
-			expectedMaxClients:     48,
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      48,
 		},
 		{
-			description: "post-volta clients",
+			description: "turing clients remain at 48",
+			input: mpsDevice{
+				ComputeCapability: "7.5",
+				Replicas:          48,
+			},
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      48,
+		},
+		{
+			description: "turing clients exceeded",
+			input: mpsDevice{
+				ComputeCapability: "7.5",
+				Replicas:          49,
+			},
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      48,
+			expectedAssertReplicas:  errInvalidDevice,
+		},
+		{
+			description: "ampere clients",
+			input: mpsDevice{
+				ComputeCapability: "8.0",
+			},
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: true,
+			expectedMaxClients:      60,
+		},
+		{
+			description: "ampere clients max",
+			input: mpsDevice{
+				ComputeCapability: "8.0",
+				Replicas:          60,
+			},
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: true,
+			expectedMaxClients:      60,
+		},
+		{
+			description: "post-ampere clients",
 			input: mpsDevice{
 				ComputeCapability: "9.0",
 			},
-			expectedIsAtLeastVolta: true,
-			expectedMaxClients:     48,
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: true,
+			expectedMaxClients:      60,
 		},
 		{
 			description: "two-digit major version",
 			input: mpsDevice{
 				ComputeCapability: "10.0",
 			},
-			expectedIsAtLeastVolta: true,
-			expectedMaxClients:     48,
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: true,
+			expectedMaxClients:      60,
 		},
 		{
 			description: "empty compute capability",
 			input: mpsDevice{
 				ComputeCapability: "",
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
 		},
 		{
 			description: "empty compute capability allows pre-volta replicas",
@@ -101,8 +150,9 @@ func TestDevice(t *testing.T) {
 				ComputeCapability: "",
 				Replicas:          2,
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
 		},
 		{
 			description: "empty compute capability rejects more than pre-volta replicas",
@@ -110,41 +160,46 @@ func TestDevice(t *testing.T) {
 				ComputeCapability: "",
 				Replicas:          17,
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
-			expectedAssertReplicas: errInvalidDevice,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
+			expectedAssertReplicas:  errInvalidDevice,
 		},
 		{
 			description: "invalid compute capability",
 			input: mpsDevice{
 				ComputeCapability: "abc",
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
 		},
 		{
 			description: "major version without a minor is rejected",
 			input: mpsDevice{
 				ComputeCapability: "7",
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
 		},
 		{
 			description: "empty minor version is rejected",
 			input: mpsDevice{
 				ComputeCapability: "7.",
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
 		},
 		{
 			description: "non-numeric minor version is rejected",
 			input: mpsDevice{
 				ComputeCapability: "7.invalid",
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
 		},
 		{
 			description: "pre-volta clients exceeded",
@@ -152,19 +207,32 @@ func TestDevice(t *testing.T) {
 				ComputeCapability: "6.1",
 				Replicas:          29,
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
-			expectedAssertReplicas: errInvalidDevice,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
+			expectedAssertReplicas:  errInvalidDevice,
 		},
 		{
-			description: "post-volta clients exceeded",
+			description: "volta clients exceeded",
 			input: mpsDevice{
-				ComputeCapability: "9.0",
+				ComputeCapability: "7.0",
 				Replicas:          49,
 			},
-			expectedIsAtLeastVolta: true,
-			expectedMaxClients:     48,
-			expectedAssertReplicas: errInvalidDevice,
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      48,
+			expectedAssertReplicas:  errInvalidDevice,
+		},
+		{
+			description: "ampere clients exceeded",
+			input: mpsDevice{
+				ComputeCapability: "9.0",
+				Replicas:          61,
+			},
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: true,
+			expectedMaxClients:      60,
+			expectedAssertReplicas:  errInvalidDevice,
 		},
 		{
 			description: "pre-volta clients max",
@@ -172,17 +240,19 @@ func TestDevice(t *testing.T) {
 				ComputeCapability: "6.1",
 				Replicas:          16,
 			},
-			expectedIsAtLeastVolta: false,
-			expectedMaxClients:     16,
+			expectedIsAtLeastVolta:  false,
+			expectedIsAtLeastAmpere: false,
+			expectedMaxClients:      16,
 		},
 		{
-			description: "post-volta clients max",
+			description: "ampere clients max replicas",
 			input: mpsDevice{
 				ComputeCapability: "9.0",
-				Replicas:          48,
+				Replicas:          60,
 			},
-			expectedIsAtLeastVolta: true,
-			expectedMaxClients:     48,
+			expectedIsAtLeastVolta:  true,
+			expectedIsAtLeastAmpere: true,
+			expectedMaxClients:      60,
 		},
 	}
 
@@ -190,6 +260,7 @@ func TestDevice(t *testing.T) {
 		tc := &testCases[i]
 		t.Run(tc.description, func(t *testing.T) {
 			require.Equal(t, tc.expectedIsAtLeastVolta, tc.input.isAtLeastVolta())
+			require.Equal(t, tc.expectedIsAtLeastAmpere, tc.input.isAtLeastAmpere())
 			require.Equal(t, tc.expectedMaxClients, tc.input.maxClients())
 			require.ErrorIs(t, tc.input.assertReplicas(), tc.expectedAssertReplicas)
 		})
