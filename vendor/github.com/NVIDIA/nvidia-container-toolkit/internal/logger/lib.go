@@ -29,16 +29,16 @@ type NullLogger struct{}
 var _ Interface = (*NullLogger)(nil)
 
 // Debugf is a no-op for the null logger
-func (l *NullLogger) Debugf(string, ...any) {}
+func (l *NullLogger) Debugf(string, ...interface{}) {}
 
 // Errorf is a no-op for the null logger
-func (l *NullLogger) Errorf(string, ...any) {}
+func (l *NullLogger) Errorf(string, ...interface{}) {}
 
 // Infof is a no-op for the null logger
-func (l *NullLogger) Infof(string, ...any) {}
+func (l *NullLogger) Infof(string, ...interface{}) {}
 
 // Warningf is a no-op for the null logger
-func (l *NullLogger) Warningf(string, ...any) {}
+func (l *NullLogger) Warningf(string, ...interface{}) {}
 
 // Tracef is a no-op for the null logger
-func (l *NullLogger) Tracef(string, ...any) {}
+func (l *NullLogger) Tracef(string, ...interface{}) {}
