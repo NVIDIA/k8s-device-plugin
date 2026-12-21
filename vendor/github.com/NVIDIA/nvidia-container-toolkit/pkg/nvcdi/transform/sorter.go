@@ -31,7 +31,7 @@ var _ Transformer = (*sorter)(nil)
 
 // NewSorter creates a transformer that sorts container edits.
 func NewSorter() Transformer {
-	return sorter{}
+	return nil
 }
 
 // Transform sorts the entities in the specified CDI specification.
@@ -44,6 +44,7 @@ func (d sorter) Transform(spec *specs.Spec) error {
 	}
 	var updatedDevices []specs.Device
 	for _, device := range spec.Devices {
+		device := device
 		if err := d.transformEdits(&device.ContainerEdits); err != nil {
 			return err
 		}

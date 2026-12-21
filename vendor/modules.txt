@@ -23,7 +23,7 @@ github.com/NVIDIA/go-nvlib/pkg/pciids
 ## explicit; go 1.21
 github.com/NVIDIA/go-nvml/pkg/dl
 github.com/NVIDIA/go-nvml/pkg/nvml
-# github.com/NVIDIA/nvidia-container-toolkit v1.20.1-0.20261216232550-ff29e97a55e6
+# github.com/NVIDIA/nvidia-container-toolkit v1.20.3
 ## explicit; go 1.26.0
 github.com/NVIDIA/nvidia-container-toolkit/internal/config/image
 github.com/NVIDIA/nvidia-container-toolkit/internal/devices

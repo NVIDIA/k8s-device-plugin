@@ -488,7 +488,7 @@ func (l *csvlib) getEnableCUDACompatHookOptions() (*discover.EnableCUDACompatHoo
 
 	hostCUDAVersion, err := l.getCUDAVersionString()
 	if err != nil {
-		return nil, fmt.Errorf("failed to get host CUDA version: %w", err)
+		return nil, fmt.Errorf("failed to get host CUDA version: %v", ret)
 	}
 
 	f := &discover.EnableCUDACompatHookOptions{

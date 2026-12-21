@@ -8,8 +8,8 @@ github.com/NVIDIA/go-nvlib v0.14.0 h1:gV+nOtdpHpc7G0mXt0amrZNXsTN7t26jWjB7OAamKg
 github.com/NVIDIA/go-nvlib v0.14.0/go.mod h1:JjRVwC+DQbMR4uFPrzWLGd4cYVh/8PraQcDsdrDXXMU=
 github.com/NVIDIA/go-nvml v0.13.5-1 h1:Bo6WardsdQ6VXg65nci+6vrGMZGUjsSmJ2HJSYIfqg8=
 github.com/NVIDIA/go-nvml v0.13.5-1/go.mod h1:fEymWBlTqky9Flgv5Aj3EFVdRqzxZjKl/TngyRcZAoI=
-github.com/NVIDIA/nvidia-container-toolkit v1.20.1-0.20261216232550-ff29e97a55e6 h1:teF7FD56x2VlGPw+R4Zc4xLwpp7viuFE8E8w9a8IwzU=
-github.com/NVIDIA/nvidia-container-toolkit v1.20.1-0.20261216232550-ff29e97a55e6/go.mod h1:u+jR0iFlXF1D0EhjMl/lmdLsTIyUyiwIs+z6o8QyECQ=
+github.com/NVIDIA/nvidia-container-toolkit v1.20.3 h1:Rq74EGvnIyh0qyNvT36dVYal+ez4jShJGo8YTF/d3Cc=
+github.com/NVIDIA/nvidia-container-toolkit v1.20.3/go.mod h1:uEZ5CxUR6iSSKd18BQmsdiruDaZ0Zm63Kv4pOmlP8eQ=
 github.com/cpuguy83/go-md2man/v2 v2.0.7 h1:zbFlGlXEAKlwXpmvle3d8Oe3YnkKIK4xSRTd3sHPnBo=
 github.com/cpuguy83/go-md2man/v2 v2.0.7/go.mod h1:oOW0eioCTA6cOiMLiUPZOpcVxMig6NIQQ7OS05n1F4g=
 github.com/cyphar/filepath-securejoin v0.7.0 h1:s0Y3ITPy6sQn5xt54DuYvTF8hu134ooYLUb58DX/HjE=
